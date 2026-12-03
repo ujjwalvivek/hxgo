@@ -1,0 +1,80 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>hxgo spike</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<style>
+html,body{margin:0;height:100%;background:#FBEFF1;color:#3A2A30;font:14px 'JetBrains Mono',ui-monospace,monospace;overscroll-behavior:none}
+#app{position:fixed;left:0;top:0;width:100%;height:var(--vvh,100%);display:flex;flex-direction:column}
+#hidden{position:fixed;top:0;left:0;width:40px;height:30px;font-size:16px;opacity:.02;border:0;padding:0;z-index:5}
+#stats{white-space:pre;padding:6px 8px;background:#FFF7F8;border-bottom:1px solid #E8C6CE;font-size:11px}
+#editor{flex:1;padding:8px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+#cur{display:inline-block;width:2px;height:1em;background:#B23A62;vertical-align:text-bottom}
+#keyrow,#pad{display:flex;gap:4px;padding:6px;background:#F4DDE2;border-top:1px solid #E8C6CE}
+button{flex:1;padding:12px 0;font:inherit;border:1px solid #E8C6CE;background:#FFF7F8;border-radius:8px;color:#3A2A30}
+#term{height:35%;background:#3A2A30}
+#log{max-height:70px;overflow:auto;font-size:10px;padding:2px 8px;white-space:pre}
+</style></head><body>
+<textarea id="hidden" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<div id="app">
+  <div id="stats">loading…</div>
+  <div id="editor" tabindex="-1"><span id="txt"></span><span id="cur"></span></div>
+  <div id="log"></div>
+  <div id="term"></div>
+  <div id="tin" style="display:flex;gap:4px;padding:6px;background:#3A2A30"><input id="cmd" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="pwsh prompt" style="flex:1;font-size:16px;padding:8px;border-radius:8px;border:0;font-family:inherit"><button id="tab" style="flex:0 0 44px;padding:8px 0">Tab</button><button id="up" style="flex:0 0 36px;padding:8px 0">↑</button><button id="ctl" style="flex:0 0 44px;padding:8px 0">^C</button></div>
+  <div id="keyrow"><button>Esc</button><button>Tab</button><button>◀</button><button>▶</button><button>{</button><button>(</button><button>;</button><button>"</button></div>
+  <div id="pad"><button id="kb">Insert (kbd)</button><button id="dn">Dismiss</button><button id="ping">Ping x20</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script>
+const $=id=>document.getElementById(id), vv=window.visualViewport;
+const log=s=>{$('log').textContent+=s+'\n';$('log').scrollTop=1e9};
+let maxJump=0, evs=0;
+function stats(){
+  const k=vv?Math.round(innerHeight-vv.height-vv.offsetTop):0;
+  $('app').style.setProperty('--vvh',(vv?vv.height:innerHeight)+'px');
+  $('app').style.top=(vv?vv.offsetTop:0)+'px';
+  $('stats').textContent=`vv h=${vv&&Math.round(vv.height)} top=${vv&&Math.round(vv.offsetTop)} scale=${vv&&vv.scale}  inner=${innerWidth}x${innerHeight}\nkbd≈${k}px  scrollY=${scrollY} maxJump=${maxJump}  vvEvents=${evs}\n${$('rtt').textContent||''}`;
+}
+vv&&['resize','scroll'].forEach(e=>vv.addEventListener(e,()=>{evs++;maxJump=Math.max(maxJump,Math.abs(scrollY),Math.abs(vv.offsetTop));stats()}));
+addEventListener('scroll',()=>{maxJump=Math.max(maxJump,Math.abs(scrollY));stats()});
+document.body.insertAdjacentHTML('beforeend','<span id="rtt" style="display:none"></span>');
+
+// Pad buttons: preventDefault on pointerdown/mousedown so focus never moves.
+document.querySelectorAll('#pad button,#keyrow button').forEach(b=>b.addEventListener('pointerdown',e=>e.preventDefault()));
+$('kb').onclick=()=>{$('hidden').focus()};      // user-gesture focus => keyboard opens
+$('dn').onclick=()=>{$('hidden').blur()};
+
+// Local-first typing + background sync RTT
+const wsProto=location.protocol==='https:'?'wss':'ws';
+const echo=new WebSocket(`${wsProto}://${location.host}/echo`);
+const pend=new Map(), rtts=[]; let seq=0;
+echo.onmessage=e=>{const t=pend.get(e.data);if(t){pend.delete(e.data);rtts.push(performance.now()-t);rep()}};
+function rep(){const a=[...rtts].sort((x,y)=>x-y);if(!a.length)return;
+  const p=q=>a[Math.min(a.length-1,Math.floor(a.length*q))].toFixed(0);
+  $('rtt').textContent=`RTT n=${a.length} p50=${p(.5)}ms p95=${p(.95)}ms max=${a[a.length-1].toFixed(0)}ms`;stats()}
+function send(){const id='k'+(seq++);pend.set(id,performance.now());echo.send(id)}
+let text='';
+$('hidden').addEventListener('input',e=>{ // local render instantly, sync later
+  text+=e.data??'';$('txt').textContent=text;$('hidden').value='';send();
+});
+$('hidden').addEventListener('keydown',e=>{if(e.key==='Backspace'){text=text.slice(0,-1);$('txt').textContent=text;send()}
+  if(e.key==='Enter'){text+='\n';$('txt').textContent=text;send()}});
+$('ping').onclick=async()=>{for(let i=0;i<20;i++){send();await new Promise(r=>setTimeout(r,60))}};
+$('hidden').addEventListener('focus',()=>log('focus: scrollY='+scrollY+' vvTop='+(vv&&vv.offsetTop)));
+$('hidden').addEventListener('blur',()=>log('blur'));
+
+// Terminal over ConPTY
+const term=new Terminal({fontSize:12,theme:{background:'#3A2A30'},cursorBlink:true});
+term.open($('term'));
+const pty=new WebSocket(`${wsProto}://${location.host}/pty`);
+pty.onopen=()=>pty.send(JSON.stringify({r:[term.cols,term.rows]}));
+pty.onmessage=e=>term.write(e.data);
+term.onData(d=>pty.readyState===1&&pty.send(JSON.stringify({i:d})));
+const S=d=>pty.readyState===1&&pty.send(JSON.stringify({i:d}));
+let sent=0;
+$('cmd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();S($('cmd').value+'\r');$('cmd').value='';sent++;$('rtt').textContent='cmds sent='+sent+' ws='+pty.readyState;stats()}});
+[['tab','\t'],['up','\x1b[A'],['ctl','\x03']].forEach(([id,d])=>{$(id).addEventListener('pointerdown',e=>e.preventDefault());$(id).onclick=()=>S(d)});
+term.onData(d=>{$('rtt').textContent='xterm onData='+JSON.stringify(d)+' ws='+pty.readyState;stats()});
+stats();
+</script></body></html>

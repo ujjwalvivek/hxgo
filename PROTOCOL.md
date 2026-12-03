@@ -1,0 +1,185 @@
+# hxgo wire protocol
+
+Server: one Rust exe on 127.0.0.1:8787, reached only via `tailscale serve` (HTTPS).
+Every route sits behind the Tailscale identity check in `server/src/main.rs` (skipped when `HXGO_DEV=1`).
+
+Paths on the wire are **"project/rel/path" with forward slashes**, relative to the projects root
+(`HXGO_ROOT`, default `%USERPROFILE%\projects`). Use `Ctx::resolve` / `Ctx::rel` (hxgo-common) to convert.
+Text columns on the wire are **UTF-16 code units** (what JS string indices are). Lines are **0-based** on the wire;
+the UI shows them 1-based.
+
+Workspace layout (each crate builds and tests on its own):
+
+| crate | dir | owns |
+|---|---|---|
+| `hxgo` (bin) | `server/src/main.rs` | config, auth, static files, mounting routers |
+| `hxgo-common` | `server/common` | `Ctx` (config + event bus), path helpers |
+| `hxgo-editor` | `server/editor` | `/ws/edit` — helix-core documents, commands, highlight, frames |
+| `hxgo-services` | `server/services` | `/api/*` files, search, git, projects; `/ws/pty`; `/agent/*` opencode proxy; fs watcher |
+
+Web: `web/` Svelte 5 + Vite. Build output `web/dist` is served by the exe.
+
+---
+
+## 1. Editor — `GET /ws/edit` (WebSocket, JSON text frames)
+
+The server owns all editor state (open buffers, selections, history, mode, scroll). State lives in a
+process-global editor, **not** per connection, so a phone that sleeps and reconnects gets its session back.
+Only one client is expected; if two connect, both get frames.
+
+### Client → server
+
+| msg | meaning |
+|---|---|
+| `{"t":"hello","rows":R,"cols":C}` | first message after connect. Server replies with a full frame of the current buffer (or a scratch buffer if none). |
+| `{"t":"resize","rows":R,"cols":C}` | viewport changed (keyboard opened, rotation). `rows` = how many **doc lines** fit with no wrapping. |
+| `{"t":"open","path":"proj/src/main.rs","line":L?}` | open (or switch to) a file; optional 0-based line to jump to. |
+| `{"t":"cmd","name":"move_next_word_start","count":1}` | run a named command (table below). |
+| `{"t":"input","seq":N,"text":"ab"}` | insert mode: insert text at every cursor. |
+| `{"t":"key","seq":N,"key":"Backspace"}` | insert mode special key: `Backspace` `Delete` `Enter` `Tab` `Left` `Right` `Up` `Down` `Home` `End`. |
+| `{"t":"tap","line":L,"col":C}` | put the cursor at that spot (collapses to one cursor). In insert mode stays in insert. |
+| `{"t":"scroll","top":L}` | client wants this first visible line (used when wrapping pushed the cursor off screen). |
+| `{"t":"search","pattern":"re","backwards":false}` | regex search from cursor, select the match; pattern is remembered for `search_next`. |
+| `{"t":"command","line":"w"}` | typed `:` command (table below). |
+| `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
+
+`seq` is a client counter on `input`/`key`; frames echo the highest seq applied as `ack` so the client can drop
+its optimistic local echo once the server caught up.
+
+### Commands (`cmd.name`) — Helix names, helix-core semantics
+
+Movement (normal mode collapses to the new cursor, like Helix):
+`move_char_left` `move_char_right` `move_line_up` `move_line_down`
+`move_next_word_start` (w) `move_prev_word_start` (b) `move_next_word_end` (e)
+`goto_file_start` (gg) `goto_last_line` (ge) `goto_line_start` `goto_line_end` `goto_first_nonwhitespace`
+`page_up` `page_down` `half_page_up` `half_page_down`
+
+Selection:
+`select_all` (%) `extend_line_below` (x) `expand_selection` (⌥o) `shrink_selection` (⌥i)
+`select_next_sibling` `select_prev_sibling` `collapse_selection` (;) `flip_selections` (⌥;) `keep_primary_selection` (,)
+`match_brackets` (mm) `select_textobject_inner:<ch>` / `select_textobject_around:<ch>` where ch ∈ `w W p ( [ { < " ' \` f t a c` (mi / ma)
+
+Edit:
+`change_selection` (c → insert) `delete_selection` (d) `yank` (y) `paste_after` (p) `paste_before` (P)
+`undo` (u) `redo` (U) `insert_mode` (i) `append_mode` (a) `insert_at_line_start` (I) `insert_at_line_end` (A)
+`open_below` (o) `open_above` (O) `normal_mode` (Esc) `indent` (>) `unindent` (<) `toggle_comments` (ctrl-c)
+`search_next` (n) `search_prev` (N) `search_selection` (*)
+`goto_definition` (gd) — no LSP yet: reply with a `msg` "goto definition needs LSP (later)".
+
+Unknown names → `{"t":"msg","level":"warn","text":"unknown command X"}`.
+
+Registers: one default yank register on the server (yank / delete / change fill it). Phone clipboard is not touched.
+
+### `:` commands (`command.line`)
+`w` / `write` (save), `w!`, `wq` / `x`, `q` / `close` (close buffer; `q!` discards), `e <path>` / `open <path>`,
+`<number>` (goto line, 1-based), `reload`, `new` (scratch), `buffers` / `ls`, `set wrap` is client-side, ignore.
+Errors come back as `msg` with level `error`.
+
+### Server → client
+
+**frame** — sent after every state change that's visible (and on hello/resize/scroll). Full snapshot of the viewport, no diffs.
+```json
+{"t":"frame","ack":12,
+ "doc":{"path":"notes-cli/src/main.rs","name":"main.rs","project":"notes-cli","modified":true,"lang":"rust","lines":128},
+ "mode":"normal",
+ "top":0,
+ "lines":[
+   {"n":0,"text":"use std::fs;","hl":[[0,3,"keyword"],[4,7,"namespace"]],"diff":null,"diag":null},
+   {"n":3,"text":"    let path = \"notes.txt\";","hl":[...],"diff":"mod","diag":"warning"}
+ ],
+ "sels":[{"l":5,"from":19,"to":38}],
+ "cursors":[{"l":5,"c":37,"primary":true}],
+ "status":{"pos":"6:38","sel":"macro call","sels":1,"msg":"","diags":{"e":0,"w":1}},
+ "diags":[{"l":3,"from":8,"to":12,"sev":"warning","msg":"`path` could be a &str const"}]}
+```
+- `lines`: doc lines `top .. top+rows+8` (8 extra so client-side wrapping can fill the screen). `text` has no line ending; tabs expanded to 4 spaces **is not done** — client renders tabs with `tab-size:4`.
+- `hl`: non-overlapping `[from,to,class]` in UTF-16 cols, sorted. `class` is one of
+  `keyword` `string` `comment` `function` `type` `number` `constant` `variable` `builtin` `property`
+  `punctuation` `operator` `attribute` `tag` `macro` `namespace` `label` `escape` `special` `error`
+  (map Helix scopes by prefix: `keyword.*`→keyword, `string.*`→string, `function.macro`→macro, `function.*`→function,
+  `type.*`/`constructor`→type, `constant.numeric.*`→number, `constant.character.escape`→escape, `constant.builtin.*`→builtin,
+  `constant.*`→constant, `variable.builtin`→builtin, `variable.other.member`→property, `variable.parameter`→variable,
+  `comment.*`→comment, `punctuation.*`→punctuation, `operator`→operator, `attribute`→attribute, `tag`→tag,
+  `namespace`→namespace, `label`→label, `special`→special; others dropped).
+- `diff`: `add` | `mod` | `del` (deleted lines above this one) vs git `HEAD`, or null. Recomputed (debounced) on edit/save.
+- `diag`: worst severity on that line or null. (LSP is later; until then always null and `diags` empty.)
+- `sels`: per-line highlighted ranges for **every** selection, clipped to the viewport; `to` exclusive. A selection that
+  covers a whole line including its newline gets `to = text.length + 1` so the client can paint the EOL cell.
+- `cursors`: the head of each selection (Helix: cursor is the char under the head, block cursor in normal mode, bar in insert).
+- `status.sel`: human name of the smallest syntax node covering the primary selection, e.g. `closure_expression` → "closure",
+  `macro_invocation` → "macro call", `string_literal` → "string", `line` when it's whole lines, `""` when collapsed.
+- `status.msg`: last message, cleared on next command.
+
+**msg** `{"t":"msg","level":"info|warn|error","text":"saved notes-cli/src/main.rs"}`
+
+**buffers** `{"t":"buffers","items":[{"path":"…","name":"main.rs","modified":false,"current":true}]}`
+
+**reloaded** — not a separate msg: when a file changes on disk (opencode edited it) and the buffer is unmodified,
+the server reloads it and pushes a frame plus `msg` "reloaded main.rs". If the buffer is modified it sends a `msg` warn
+"main.rs changed on disk (:reload to take theirs)".
+
+### Optimistic typing (client)
+On `input`, the client splices the text into its local copy of the cursor line and moves its local cursor, then
+sends. When a frame with `ack >= seq` arrives it replaces local state wholesale. Frames with lower `ack` are applied
+only if no local edits are pending. This keeps typing instant over the tailnet.
+
+---
+
+## 2. Services — HTTP JSON under `/api`
+
+Errors: non-2xx with `{"error":"…"}`.
+
+### Projects and files
+- `GET /api/projects` → `{"root":"C:\\Users\\Vivi\\projects","projects":[{"name":"notes-cli","git":true,"modified":1714…}]}` (sorted by recent)
+- `POST /api/projects` `{"name":"weather-bot","git":true}` → creates folder (+ `git init`), returns the project.
+- `GET /api/tree?project=notes-cli` → nested tree, gitignored + `.git` + `target` + `node_modules` hidden:
+  `{"name":"notes-cli","path":"notes-cli","dir":true,"git":"M","children":[{"name":"src","path":"notes-cli/src","dir":true,"git":"M","children":[…]},{"name":"Cargo.toml","path":"notes-cli/Cargo.toml","dir":false,"git":"M"}]}`
+  `git` = `M` modified, `A` added/untracked, `D` deleted, `C` conflict, null clean. A folder carries `M` if anything under it does.
+- `GET /api/find?q=mai&project=notes-cli&limit=50` → fuzzy (nucleo) over all non-ignored files of the project
+  (or across all projects + project names when `project` is omitted):
+  `{"items":[{"path":"notes-cli/src/main.rs","score":123,"indices":[4,5,6]}]}` (`indices` = matched char positions in `path` for highlighting).
+- `POST /api/file` `{"path":"proj/src/new.rs"}` creates an empty file (and parents). `POST /api/mkdir` `{"path":…}`.
+- `POST /api/rename` `{"from":…,"to":…}`, `POST /api/delete` `{"path":…}` (moves to recycle-ish `.hxgo-trash/` in the project, never hard deletes).
+
+### Git (shells out to `git` in the project folder)
+- `GET /api/git?project=p` →
+  `{"branch":"main","upstream":"origin/main","ahead":1,"behind":0,"files":[{"path":"src/main.rs","status":"M","staged":true,"unstaged":false,"add":6,"del":1}],"log":[{"hash":"a3f9c1e","subject":"read file from arg","when":"2h"}]}`
+  (`log` = last 10, `when` short relative; `add`/`del` from `git diff --numstat` staged+unstaged combined.)
+- `POST /api/git/stage` `{"project","paths":[…]}` / `POST /api/git/unstage` (same)
+- `POST /api/git/commit` `{"project","message"}` → `{"hash":"…"}`
+- `POST /api/git/push` / `POST /api/git/fetch` / `POST /api/git/pull` `{"project"}` → `{"ok":true,"output":"…"}`
+- `GET /api/git/diff?project=p&path=src/main.rs` → `{"diff":"unified diff text"}`
+After any mutating call publish `Event::GitChanged`.
+
+### Live events — `GET /ws/events` (WebSocket, server → client JSON)
+`{"t":"fs_changed","paths":["notes-cli/src/main.rs"]}` (debounced 150 ms, ignored dirs filtered),
+`{"t":"git_changed","project":"notes-cli"}`, `{"t":"saved","path":"…"}`. The UI refreshes tree/git when it sees these.
+
+---
+
+## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli`
+
+Shells are **persistent server-side** and keyed by `id` (string). Connecting to an existing id reattaches and first
+replays the last 256 KB of output; a new id spawns `pwsh -NoLogo -NoExit -Command . <hxgo-profile.ps1>` in the project folder
+(or root) under ConPTY. `GET /api/shells` → `[{"id":"1","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`,
+`POST /api/shells/kill` `{"id"}`.
+
+Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize.
+Server → client: raw output as text frames (UTF-8, may split escape sequences — xterm handles it).
+
+The hxgo pwsh profile (written by services at startup to a temp file) emits **FinalTerm / OSC 133 marks** so the client
+can cut output into command blocks:
+- `ESC]133;A ST` prompt start, `ESC]133;B ST` prompt end (input starts)
+- `ESC]133;C ST` command output starts (emitted from a PSReadLine `AcceptLine` handler / `PreExecution` hook)
+- `ESC]133;D;<exit> ST` command finished with exit code (0 on success, `$LASTEXITCODE` or 1 when `$?` false)
+- `ESC]633;E;<commandline> ST` the command line text (VS Code-style), sent right before C
+- `ESC]7;file:///<cwd> ST` current directory on each prompt
+ST = `ESC \`. The prompt itself stays short: `PS <folder>> `.
+
+## 4. Agent — `/agent/*` → `opencode serve`
+
+The exe starts `opencode serve --hostname 127.0.0.1 --port <HXGO_OPENCODE_PORT>` lazily on first request (cwd = root),
+restarts it if it died, and reverse-proxies `/agent/<rest>` → `http://127.0.0.1:<port>/<rest>` verbatim, including
+SSE streams (`/agent/event`) without buffering. The project is selected per request with opencode's own
+`?directory=<abs path>` query param; the client sends the absolute project dir it got from `/api/projects` (`root` + name).
+The web client speaks opencode's HTTP API directly through this proxy.

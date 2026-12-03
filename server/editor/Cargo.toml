@@ -1,0 +1,17 @@
+[package]
+name = "hxgo-editor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+hxgo-common.workspace = true
+helix-core.workspace = true
+helix-loader.workspace = true
+helix-stdx.workspace = true

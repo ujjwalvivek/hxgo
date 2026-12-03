@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = ["common", "editor", "services"]
+
+[workspace.dependencies]
+axum = { version = "0.8", features = ["ws", "macros"] }
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+hxgo-common = { path = "common" }
+helix-core = { git = "https://github.com/ujjwalvivek/helide-rs", rev = "607c23ddafe71be27bbeaaa6b1f5b5d471a1d978" }
+helix-loader = { git = "https://github.com/ujjwalvivek/helide-rs", rev = "607c23ddafe71be27bbeaaa6b1f5b5d471a1d978" }
+helix-stdx = { git = "https://github.com/ujjwalvivek/helide-rs", rev = "607c23ddafe71be27bbeaaa6b1f5b5d471a1d978" }
+
+[package]
+name = "hxgo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower-http = { version = "0.6", features = ["fs", "compression-gzip", "set-header"] }
+hxgo-common.workspace = true
+hxgo-editor = { path = "editor" }
+hxgo-services = { path = "services" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

@@ -1,0 +1,19 @@
+[package]
+name = "hxgo-services"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+hxgo-common.workspace = true
+portable-pty = "0.9"
+notify = "8"
+nucleo = "0.5"
+ignore = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }

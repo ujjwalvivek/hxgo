@@ -1,0 +1,4 @@
+{ "name": "hxgo-web", "private": true, "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": { "@xterm/xterm": "^5.5.0", "@xterm/addon-fit": "^0.10.0" },
+  "devDependencies": { "svelte": "^5", "vite": "^7", "@sveltejs/vite-plugin-svelte": "^6" } }
