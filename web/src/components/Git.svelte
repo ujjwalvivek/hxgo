@@ -65,8 +65,8 @@
     <Icon n="branch" class="acc" /><span class="ell b" data-testid="git-branch">{g.branch}</span>
     <span class="ab" data-testid="git-ahead" class:hot={g.ahead}><Icon n="ahead" size="11px" />{g.ahead ?? 0}</span>
     <span class="ab" data-testid="git-behind" class:hot={g.behind}><Icon n="behind" size="11px" />{g.behind ?? 0}</span>
-    <button data-testid="git-fetch" class="btn" disabled={!!busy} onclick={() => run('fetch', '/api/git/fetch')}><Icon n="refresh" spin={busy === 'fetch'} />fetch</button>
-    {#if g.behind}<button class="btn" disabled={!!busy} onclick={() => run('pull', '/api/git/pull')}><Icon n="pull" />pull</button>{/if}
+    <button data-testid="git-fetch" class="btn sq" disabled={!!busy} onclick={() => run('fetch', '/api/git/fetch')} aria-label="Fetch"><Icon n="refresh" spin={busy === 'fetch'} /></button>
+    <button data-testid="git-pull" class="btn" disabled={!!busy} onclick={() => run('pull', '/api/git/pull')}><Icon n={busy === 'pull' ? 'spin' : 'pull'} spin={busy === 'pull'} />pull{g.behind ? ` ${g.behind}` : ''}</button>
   </div>
   <div class="list">
     <div class="rule sec">changes <b>{g.files.length}</b>{#if g.files.some((f) => !f.staged)}<button class="all" onclick={stageAll}>stage all</button>{/if}</div>
@@ -110,7 +110,7 @@
   .note { color: var(--hx-muted); padding: 8px 2px; } .err { color: var(--hx-err); }
   .head { display: flex; align-items: center; gap: 6px; flex-shrink: 0; height: 30px; }
   .head :global(.acc) { color: var(--hx-accent); }
-  .head .ell { flex: 1; } .b { font-weight: 600; }
+  .head .ell { flex: 1; } .b { font-weight: 600; } .sq { width: var(--btn-h); padding: 0; }
   .ab { display: inline-flex; align-items: center; gap: 1px; font-size: 11px; color: var(--hx-dim); } .ab.hot { color: var(--hx-warn); }
   .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .sec { padding: 6px 2px 3px; }

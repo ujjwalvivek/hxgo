@@ -1,10 +1,9 @@
 // /ws/edit client. The server owns the editor; we draw its frames. Typing is echoed
 // locally right away (single cursor, insert mode) and replayed on top of every frame
 // until the server acks it. Unacked input survives sleeps, reconnects and reloads.
-import { rsock } from './api.js'
+import { rsock, clientId, gate } from './api.js'
 
 const LS = localStorage
-const clientId = LS.getItem('hx.client') || (() => { const id = crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now(); LS.setItem('hx.client', id); return id })()
 
 function loadQueue() { try { return JSON.parse(LS.getItem('hx.queue') || '[]') } catch { return [] } }
 
@@ -15,6 +14,8 @@ class Editor {
   buffers = $state.raw(null)    // reply to {t:'buffers'}
   base = null                   // last frame from the server
   queue = loadQueue()           // unacked [{seq, m}]
+  pending = $state(this.queue.length)  // unacked count, for the status bar
+  pendingAt = $state(0)         // when the oldest unacked edit was sent
   seq = Number(LS.getItem('hx.seq') || 0)
   lastAck = Number(LS.getItem('hx.ack') || 0)
   size = { rows: 30, cols: 40 }
@@ -25,7 +26,7 @@ class Editor {
     this.sock = rsock('/ws/edit', {
       onstate: (s) => (this.conn = s),
       onopen: () => {
-        this.sock.send({ t: 'hello', rows: this.size.rows, cols: this.size.cols, client: clientId, last_seq: this.lastAck })
+        this.sock.send({ t: 'hello', rows: this.size.rows, cols: this.size.cols, client: clientId, takeover: gate.takeover || undefined, last_seq: this.lastAck })
         for (const q of this.queue) this.sock.send(q.m)
       },
       onmessage: (d) => { let m; try { m = JSON.parse(d) } catch { return } this.onMessage(m) },
@@ -50,7 +51,11 @@ class Editor {
     this.view = this.replay(f)
   }
 
-  saveQueue() { LS.setItem('hx.queue', JSON.stringify(this.queue.slice(-500))) }
+  saveQueue() {
+    LS.setItem('hx.queue', JSON.stringify(this.queue.slice(-500)))
+    this.pending = this.queue.length
+    this.pendingAt = this.queue[0]?.at || Date.now()
+  }
 
   replay(f) {
     if (!this.queue.length) return f
@@ -62,7 +67,7 @@ class Editor {
   push(m) {
     m.seq = ++this.seq
     LS.setItem('hx.seq', this.seq)
-    this.queue.push({ seq: m.seq, m })
+    this.queue.push({ seq: m.seq, m, at: Date.now() })
     this.saveQueue()
     this.view = echo(this.view, m)
     this.sock?.send(m)

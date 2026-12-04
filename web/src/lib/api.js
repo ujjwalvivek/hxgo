@@ -2,14 +2,37 @@
 // fire them without a (never granted) CORS preflight.
 export const HDR = { 'X-Hxgo': '1' }
 
+/** stable id for this browser: the server keys the editor session and the single-device lock on it */
+export const clientId = localStorage.getItem('hx.client') || (() => { const id = crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now(); localStorage.setItem('hx.client', id); return id })()
+
+/** One device at a time. The server answers a second device with {t:'busy'} + close 4409, and
+ *  tells the old holder {t:'evicted'} + close 4410 when someone takes over. Sockets stop
+ *  reconnecting while blocked; takeOver() reconnects them all with takeover set. */
+export const gate = {
+  state: 'ok', by: '', since: 0, takeover: false, socks: new Set(), listeners: new Set(),
+  set(state, info = {}) {
+    this.state = state; this.by = info.by || this.by; this.since = info.since || this.since
+    if (state !== 'ok') for (const s of this.socks) s.suspend()   // the server leaves /ws/edit open on eviction: close it here
+    for (const f of this.listeners) f()
+  },
+  takeOver() { this.takeover = true; this.set('ok'); for (const s of this.socks) s.reconnect() },
+}
+function gateFrame(d) {
+  if (typeof d !== 'string' || !d.startsWith('{"t":"')) return false
+  if (!d.startsWith('{"t":"busy"') && !d.startsWith('{"t":"evicted"')) return false
+  try { const m = JSON.parse(d); gate.set(m.t, m); return true } catch { return false }
+}
+
 export async function api(path, body, method) {
-  const opt = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...HDR } }
+  const opt = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...HDR, 'X-Hxgo-Client': clientId } }
+  if (gate.takeover) opt.headers['X-Hxgo-Takeover'] = '1'
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body) }
   const r = await fetch(path, opt)
   if ((r.headers.get('content-type') || '').includes('text/html')) throw new Error('hxgo answered with a web page instead of data: an old server is running, restart it with run.ps1')
   const t = await r.text()
   let j = null
   try { j = t ? JSON.parse(t) : null } catch { j = { text: t } }
+  if (r.status === 409 && j?.code === 'busy') gate.set('busy', j)
   if (!r.ok) throw new Error((j && (j.error || j.message || j.text)) || `${r.status} ${r.statusText}`)
   return j
 }
@@ -26,13 +49,21 @@ export function rsock(path, { onopen, onmessage, onstate, binary } = {}) {
     clearTimeout(timer)
     if (dead) return
     try { ws?.close() } catch {}
-    const s = new WebSocket(wsUrl(url()))
+    if (gate.state !== 'ok') return
+    const u = url()
+    const s = new WebSocket(wsUrl(u + (u.includes('?') ? '&' : '?') + 'client=' + encodeURIComponent(clientId) + (gate.takeover ? '&takeover=1' : '')))
     ws = s
     if (binary) s.binaryType = 'arraybuffer'
     onstate?.('connecting')
-    s.onopen = () => { if (ws !== s) return; tries = 0; lastRx = Date.now(); onstate?.('open'); onopen?.() }
-    s.onmessage = (e) => { if (ws !== s) return; lastRx = Date.now(); onmessage?.(e.data) }
-    s.onclose = () => { if (ws !== s || dead) return; onstate?.('closed'); timer = setTimeout(connect, Math.min(5000, 250 * 2 ** tries++)) }
+    s.onopen = () => { if (ws !== s) return; tries = 0; lastRx = Date.now(); onstate?.('open'); onopen?.(); setTimeout(() => (gate.takeover = false), 1500) }
+    s.onmessage = (e) => { if (ws !== s) return; lastRx = Date.now(); if (gateFrame(e.data)) return; onmessage?.(e.data) }
+    s.onclose = (e) => {
+      if (ws !== s || dead) return
+      onstate?.('closed')
+      if (e.code === 4409) return gate.set('busy')
+      if (e.code === 4410) return gate.set('evicted')
+      timer = setTimeout(connect, Math.min(5000, 250 * 2 ** tries++))
+    }
     s.onerror = () => {}
   }
   const wake = () => {
@@ -45,12 +76,15 @@ export function rsock(path, { onopen, onmessage, onstate, binary } = {}) {
   addEventListener('online', connect)
   addEventListener('pageshow', (e) => e.persisted && connect())
   connect()
-  return {
+  const handle = {
     send(d) { if (ws?.readyState === 1) { ws.send(typeof d === 'string' || d instanceof ArrayBuffer ? d : JSON.stringify(d)); return true } return false },
     get open() { return ws?.readyState === 1 },
     reconnect: connect,
-    close() { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); try { ws?.close() } catch {} },
+    suspend() { clearTimeout(timer); const w = ws; ws = null; try { w?.close() } catch {} },
+    close() { dead = true; gate.socks.delete(handle); clearTimeout(timer); document.removeEventListener('visibilitychange', wake); try { ws?.close() } catch {} },
   }
+  gate.socks.add(handle)
+  return handle
 }
 
 /** Server-sent events over fetch (EventSource can't send headers). Calls onevent(obj) per data line. */

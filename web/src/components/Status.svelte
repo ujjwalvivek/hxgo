@@ -10,6 +10,8 @@
   const flash = $derived(editor.msg && now - editor.msg.at < 6000 ? editor.msg : null)
   const text = $derived(flash?.text || st.msg || (st.sel ? `sel: ${st.sel}` : ''))
   const level = $derived(flash?.level || 'info')
+  // edits not yet acked: shown only once they've waited a moment, so normal typing stays quiet
+  const lag = $derived(editor.pending > 0 && (editor.conn !== 'open' || now - editor.pendingAt > 1200))
 
   let input = $state(''), el = $state()
   $effect(() => { if (prompt) { input = ''; el?.focus() } })
@@ -36,6 +38,7 @@
   <div class="status">
     <span data-testid="status-mode" class="mode" class:ins={v?.mode === 'insert'} class:sel={v?.mode === 'select'}>{v?.mode === 'insert' ? 'INS' : v?.mode === 'select' ? 'SEL' : 'NOR'}</span>
     <span class="ell msg {level}" data-testid="status-msg">{#if flash}<Icon n={level === 'error' ? 'err' : level === 'warn' ? 'warn' : 'check'} size="11px" />{/if}{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
+    {#if lag}<span class="seg pend" data-testid="pending" title="edits waiting for the PC"><Icon n="ring" size="10px" spin={editor.conn === 'open'} />{editor.pending}</span>{/if}
     {#if st.sels > 1}<span class="seg acc">{st.sels} sel</span>{/if}
     {#if st.diags?.e}<span class="seg e"><Icon n="err" size="10px" />{st.diags.e}</span>{/if}
     {#if st.diags?.w}<span class="seg w"><Icon n="warn" size="10px" />{st.diags.w}</span>{/if}
@@ -52,6 +55,7 @@
   .msg { flex: 1; padding: 0 7px; color: var(--hx-muted); display: flex; align-items: center; gap: 4px; } .msg.warn { color: var(--hx-warn); } .msg.error { color: var(--hx-err); }
   .seg { height: 20px; display: flex; align-items: center; gap: 3px; padding: 0 7px; border-left: 1px solid var(--hx-border); white-space: nowrap; }
   .pos { color: var(--hx-fg); font-weight: 600; min-width: 46px; justify-content: center; }
+  .pend { color: var(--hx-warn); }
   .e { color: var(--hx-err); } .w { color: var(--hx-warn); }
   .off { height: 20px; display: flex; align-items: center; gap: 4px; padding: 0 7px; color: var(--ink); background: var(--hx-warn); font-weight: 600; white-space: nowrap; }
   .prompt { flex-shrink: 0; display: flex; align-items: center; height: 30px; background: var(--hx-night); border-top: 1px solid var(--m); }

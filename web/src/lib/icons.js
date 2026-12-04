@@ -41,6 +41,8 @@ export const ICONS = {
   stop: F('M4 4h8v8h-8z'),
   dot: F('M5 5h6v6h-6z'),
   ring: S('M4.25 4.25h7.5v7.5h-7.5z'),
+  phone: S('M4.25 1.75h7.5v12.5h-7.5z M7 11.75h2'),
+  desktop: S('M1.75 2.25h12.5v8.5h-12.5z M5.5 13.75h5 M8 10.75v3'),
   menu: S('M2 4h12 M2 8h12 M2 12h12'),
   ahead: S('M8 13v-9 M4.5 7.5l3.5-3.5 3.5 3.5'),
   behind: S('M8 3v9 M4.5 8.5l3.5 3.5 3.5-3.5'),

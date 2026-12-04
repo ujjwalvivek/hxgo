@@ -123,6 +123,7 @@ const OUT = {
   cls: [0, '\x1b[2J\x1b[H'],
 }
 let uiState = {}
+const holder = { id: null, by: '', since: 0, socks: new Set() }
 const shells = new Map()
 function shell(id) {
   if (shells.has(id)) return shells.get(id)
@@ -247,6 +248,15 @@ const wss = new WebSocketServer({ noServer: true })
 server.on('upgrade', (req, sock, head) => {
   const u = new URL(req.url, 'http://x')
   wss.handleUpgrade(req, sock, head, (ws) => {
+    // one device at a time (PROTOCOL: busy 4409 / evicted 4410)
+    const cid = u.searchParams.get('client') || 'anon', ua = /iPhone/.test(req.headers['user-agent'] || '') ? 'iPhone Safari' : 'Chrome'
+    if (holder.id && holder.id !== cid && holder.socks.size) {
+      if (u.searchParams.get('takeover') !== '1') { ws.send(JSON.stringify({ t: 'busy', by: holder.by, since: holder.since })); return ws.close(4409, 'busy') }
+      for (const o of holder.socks) { try { o.send(JSON.stringify({ t: 'evicted', by: ua })); o.close(4410, 'evicted') } catch {} }
+      holder.socks = new Set()
+    }
+    if (holder.id !== cid) { holder.id = cid; holder.by = ua; holder.since = Date.now() }
+    holder.socks.add(ws); ws.on('close', () => holder.socks.delete(ws))
     if (u.pathname === '/ws/edit') {
       let client = 'anon'
       ws.on('message', (d) => {

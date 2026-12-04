@@ -15,6 +15,7 @@
   import Terminal from './components/Terminal.svelte'
   import Agent from './components/Agent.svelte'
   import Splash from './components/Splash.svelte'
+  import Elsewhere from './components/Elsewhere.svelte'
 
   ui.boot()
 
@@ -72,6 +73,7 @@
   $effect(() => { const t = app.toast; if (!t) return; toastShown = t; const id = setTimeout(() => toastShown === t && (toastShown = null), 3500); return () => clearTimeout(id) })
 </script>
 
+<Elsewhere />
 <div class="app" data-mode={mode} style="height:{vh}px;transform:translateY({vtop}px)">
   <textarea bind:this={ta} class="kb" data-testid="input"></textarea>
   <TopBar />
