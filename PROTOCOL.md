@@ -16,7 +16,7 @@ Workspace layout (each crate builds and tests on its own):
 | `hxgo` (bin) | `server/src/main.rs` | config, auth, static files, mounting routers |
 | `hxgo-common` | `server/common` | `Ctx` (config + event bus), path helpers |
 | `hxgo-editor` | `server/editor` | `/ws/edit` — helix-core documents, commands, highlight, frames |
-| `hxgo-services` | `server/services` | `/api/*` files, search, git, projects; `/ws/pty`; `/agent/*` opencode proxy; fs watcher |
+| `hxgo-services` | `server/services` | `/api/*` files, search, git, projects, repos; `/ws/pty` (pwsh and opencode TUI); `/ws/events`; fs watcher |
 
 Web: `web/` Svelte 5 + Vite. Build output `web/dist` is served by the exe.
 
@@ -184,15 +184,22 @@ After any mutating call publish `Event::GitChanged`.
 
 ---
 
-## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli`
+## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli[&kind=pwsh|opencode]`
 
-Shells are **persistent server-side** and keyed by `id` (string). Connecting to an existing id reattaches and first
-replays the last 256 KB of output; a new id spawns `pwsh -NoLogo -NoExit -Command . <hxgo-profile.ps1>` in the project folder
-(or root) under ConPTY. `GET /api/shells` → `[{"id":"1","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`,
-`POST /api/shells/kill` `{"id"}`.
+Terminals are **persistent server-side** and keyed by `id` (1-32 of `[A-Za-z0-9_-]`, at most 12 live). Connecting to a
+live id reattaches and first replays the last 256 KB of output. A new id, or one whose process exited, spawns:
+- `kind=pwsh` (default): `pwsh -NoLogo -NoExit -Command . <runtime>/hxgo-profile.ps1` in the project folder (or root).
+- `kind=opencode`: the real **opencode TUI** (`opencode`, found via `HXGO_OPENCODE`, PATH, `~/.bun/bin`, `~/.opencode/bin`)
+  with cwd = the projects root (`.devlogs`), always; `project` is ignored. This is the Agent panel (use `id=agent`).
+Both run under ConPTY with `TERM=xterm-256color`, `COLORTERM=truecolor`.
 
-Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize.
-Server → client: raw output as text frames (UTF-8, may split escape sequences — xterm handles it).
+`GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`
+(opencode: `kind:"opencode"`, `title:"opencode"`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.
+
+Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize. Binary frames are raw input.
+Input that arrives within 250 ms after a resize is held and then written in order (a redraw can otherwise eat a key).
+Server → client: **binary frames** of raw output bytes (feed to xterm as `Uint8Array`). When the process exits the
+client gets `\r\n[process exited]\r\n` and a Close; the next connect with that id starts a fresh one.
 
 The hxgo pwsh profile (written by services at startup to a temp file) emits **FinalTerm / OSC 133 marks** so the client
 can cut output into command blocks:
@@ -203,10 +210,7 @@ can cut output into command blocks:
 - `ESC]7;file:///<cwd> ST` current directory on each prompt
 ST = `ESC \`. The prompt itself stays short: `PS <folder>> `.
 
-## 4. Agent — `/agent/*` → `opencode serve`
+## 4. Agent
 
-The exe starts `opencode serve --hostname 127.0.0.1 --port <HXGO_OPENCODE_PORT>` lazily on first request (cwd = root),
-restarts it if it died, and reverse-proxies `/agent/<rest>` → `http://127.0.0.1:<port>/<rest>` verbatim, including
-SSE streams (`/agent/event`) without buffering. The project is selected per request with opencode's own
-`?directory=<abs path>` query param; the client sends the absolute project dir it got from `/api/projects` (`root` + name).
-The web client speaks opencode's HTTP API directly through this proxy.
+The Agent panel is the opencode TUI in a terminal: `/ws/pty?id=agent&kind=opencode` (section 3). There is no
+`/agent/*` HTTP proxy any more; opencode runs its own server inside the TUI process.

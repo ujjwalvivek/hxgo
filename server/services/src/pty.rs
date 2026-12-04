@@ -1,4 +1,6 @@
-//! Persistent shells: pwsh under ConPTY (portable-pty), keyed by id, reattachable.
+//! Persistent terminals under ConPTY (portable-pty), keyed by id, reattachable.
+//! `kind=pwsh` (default) is a pwsh shell with block marks; `kind=opencode` is the real opencode TUI
+//! running in the projects root (the Agent panel).
 use crate::{
     util::{bad, ApiErr, ApiResult},
     S,
@@ -47,8 +49,15 @@ enum Out {
     Exit,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Pwsh,
+    Opencode,
+}
+
 pub struct Shell {
     id: String,
+    kind: Kind,
     project: Option<String>,
     title: String,
     alive: AtomicBool,
@@ -79,7 +88,7 @@ impl Shells {
         Shells { ctx, map: Mutex::new(HashMap::new()), profile }
     }
 
-    fn get_or_spawn(&self, id: &str, project: Option<String>) -> anyhow::Result<Arc<Shell>> {
+    fn get_or_spawn(&self, id: &str, project: Option<String>, kind: Kind) -> anyhow::Result<Arc<Shell>> {
         let mut map = self.map.lock().unwrap();
         if let Some(s) = map.get(id) {
             if s.alive.load(Ordering::SeqCst) {
@@ -91,20 +100,45 @@ impl Shells {
         if map.len() >= MAX_SHELLS {
             anyhow::bail!("too many shells ({MAX_SHELLS}); close one first");
         }
-        let sh = self.spawn(id, project)?;
+        let sh = self.spawn(id, project, kind)?;
         map.insert(id.to_string(), sh.clone());
         Ok(sh)
     }
 
-    fn spawn(&self, id: &str, project: Option<String>) -> anyhow::Result<Arc<Shell>> {
-        let cwd = project.as_deref().and_then(|p| self.ctx.project_dir(p)).unwrap_or_else(|| self.ctx.cfg.root.clone());
+    fn spawn(&self, id: &str, project: Option<String>, kind: Kind) -> anyhow::Result<Arc<Shell>> {
+        let (project, cwd) = match kind {
+            // opencode always works in the projects root; the user names subfolders in the prompt.
+            Kind::Opencode => (None, self.ctx.cfg.root.clone()),
+            Kind::Pwsh => {
+                let cwd = project.as_deref().and_then(|p| self.ctx.project_dir(p)).unwrap_or_else(|| self.ctx.cfg.root.clone());
+                (project, cwd)
+            }
+        };
+        let mut cmd = match kind {
+            Kind::Pwsh => {
+                let exe = std::env::var("HXGO_SHELL").unwrap_or_else(|_| if cfg!(windows) { "pwsh.exe".into() } else { "pwsh".into() });
+                let mut cmd = CommandBuilder::new(&exe);
+                if exe.to_ascii_lowercase().contains("pwsh") || exe.to_ascii_lowercase().contains("powershell") {
+                    let prof = self.profile.to_string_lossy().replace('\'', "''");
+                    cmd.args(["-NoLogo", "-NoExit", "-Command", &format!(". '{prof}'")]);
+                }
+                cmd
+            }
+            Kind::Opencode => {
+                let exe = find_opencode().ok_or_else(|| anyhow::anyhow!("opencode not found (install it or set HXGO_OPENCODE)"))?;
+                let ext = exe.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                if ext == "cmd" || ext == "bat" {
+                    let mut c = CommandBuilder::new("cmd.exe");
+                    c.arg("/d");
+                    c.arg("/c");
+                    c.arg(&exe);
+                    c
+                } else {
+                    CommandBuilder::new(&exe)
+                }
+            }
+        };
         let pty = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })?;
-        let exe = std::env::var("HXGO_SHELL").unwrap_or_else(|_| if cfg!(windows) { "pwsh.exe".into() } else { "pwsh".into() });
-        let mut cmd = CommandBuilder::new(&exe);
-        if exe.to_ascii_lowercase().contains("pwsh") || exe.to_ascii_lowercase().contains("powershell") {
-            let prof = self.profile.to_string_lossy().replace('\'', "''");
-            cmd.args(["-NoLogo", "-NoExit", "-Command", &format!(". '{prof}'")]);
-        }
         cmd.cwd(&cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
@@ -115,9 +149,13 @@ impl Shells {
         let mut reader = pty.master.try_clone_reader()?;
         let writer = pty.master.take_writer()?;
         let (tx, _) = broadcast::channel(1024);
-        let title = format!("pwsh · {}", project.as_deref().unwrap_or("~"));
+        let title = match kind {
+            Kind::Pwsh => format!("pwsh · {}", project.as_deref().unwrap_or("~")),
+            Kind::Opencode => "opencode".to_string(),
+        };
         let sh = Arc::new(Shell {
             id: id.to_string(),
+            kind,
             project,
             title,
             alive: AtomicBool::new(true),
@@ -144,7 +182,7 @@ impl Shells {
             let _ = child.wait();
             w.finish();
         })?;
-        tracing::info!(id, cwd = %cwd.display(), "shell started");
+        tracing::info!(id, ?kind, cwd = %cwd.display(), "terminal started");
         Ok(sh)
     }
 }
@@ -195,6 +233,25 @@ impl Shell {
     }
 }
 
+/// HXGO_OPENCODE, else `opencode` on PATH (with Windows extensions), else ~/.bun/bin or ~/.opencode/bin.
+fn find_opencode() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("HXGO_OPENCODE") {
+        return Some(PathBuf::from(p));
+    }
+    let exts: Vec<String> = if cfg!(windows) {
+        vec![".exe".into(), ".cmd".into(), ".bat".into(), String::new()]
+    } else {
+        vec![String::new()]
+    };
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    if let Some(h) = home {
+        dirs.push(h.join(".bun").join("bin"));
+        dirs.push(h.join(".opencode").join("bin"));
+    }
+    dirs.iter().flat_map(|d| exts.iter().map(move |e| d.join(format!("opencode{e}")))).find(|p| p.is_file())
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
@@ -203,12 +260,18 @@ fn valid_id(id: &str) -> bool {
 struct PtyQ {
     id: String,
     project: Option<String>,
+    kind: Option<String>,
 }
 
 async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, up: WebSocketUpgrade) -> Response {
     if !valid_id(&q.id) {
         return bad("shell id: 1-32 of [A-Za-z0-9_-]").into_response();
     }
+    let kind = match q.kind.as_deref() {
+        None | Some("") | Some("pwsh") => Kind::Pwsh,
+        Some("opencode") => Kind::Opencode,
+        Some(k) => return bad(format!("unknown terminal kind {k:?} (pwsh | opencode)")).into_response(),
+    };
     let project = q.project.filter(|p| !p.is_empty());
     if let Some(p) = &project {
         if s.ctx.project_dir(p).is_none() {
@@ -217,7 +280,7 @@ async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, up: WebSocketUpgrade) -> 
     }
     let shells = s.shells.clone();
     let id = q.id.clone();
-    let sh = match tokio::task::spawn_blocking(move || shells.get_or_spawn(&id, project)).await {
+    let sh = match tokio::task::spawn_blocking(move || shells.get_or_spawn(&id, project, kind)).await {
         Ok(Ok(sh)) => sh,
         Ok(Err(e)) => return ApiErr(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")).into_response(),
         Err(e) => return ApiErr(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -300,7 +363,7 @@ async fn list(State(s): State<S>) -> Json<Value> {
     let map = s.shells.map.lock().unwrap();
     let mut v: Vec<Value> = map
         .values()
-        .map(|sh| json!({ "id": sh.id, "project": sh.project, "title": sh.title, "alive": sh.alive.load(Ordering::SeqCst) }))
+        .map(|sh| json!({ "id": sh.id, "kind": if sh.kind == Kind::Opencode { "opencode" } else { "pwsh" }, "project": sh.project, "title": sh.title, "alive": sh.alive.load(Ordering::SeqCst) }))
         .collect();
     v.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Json(Value::Array(v))
@@ -337,7 +400,7 @@ mod tests {
         let ctx = Ctx::new(Config { root: base.clone(), runtime: base.join("rt"), web: base.clone(), dev: true, opencode_port: 1 });
         let shells = Shells::new(ctx);
         assert!(shells.profile.exists());
-        let sh = shells.get_or_spawn("t1", None).unwrap();
+        let sh = shells.get_or_spawn("t1", None, Kind::Pwsh).unwrap();
         sh.write("echo hx\u{e9}go-ok\n".as_bytes());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -349,7 +412,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         // Same id reattaches to the same process.
-        assert!(Arc::ptr_eq(&sh, &shells.get_or_spawn("t1", None).unwrap()));
+        assert!(Arc::ptr_eq(&sh, &shells.get_or_spawn("t1", None, Kind::Pwsh).unwrap()));
         sh.kill();
         assert!(!sh.alive.load(Ordering::SeqCst));
         let _ = std::fs::remove_dir_all(&base);
