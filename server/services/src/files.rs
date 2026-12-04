@@ -30,6 +30,7 @@ pub fn routes() -> Router<S> {
         .route("/api/projects", get(projects).post(create_project))
         .route("/api/tree", get(tree))
         .route("/api/find", get(find))
+        .route("/api/switch", post(switch))
         .route("/api/file", post(new_file))
         .route("/api/mkdir", post(mkdir))
         .route("/api/rename", post(rename))
@@ -304,6 +305,80 @@ pub fn fuzzy(q: &str, hay: &[String], limit: usize) -> Vec<Value> {
             json!({ "path": hay[i], "score": score, "indices": idx })
         })
         .collect()
+}
+
+// --- quick switcher --------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct SwitchB {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+    /// Items the client knows about: open buffers and commands, e.g.
+    /// `{"kind":"buffer","label":"hxgo/src/main.rs"}`, `{"kind":"command","label":"git push","id":"git.push"}`.
+    #[serde(default)]
+    extra: Vec<Value>,
+}
+
+/// `POST /api/switch`: one fuzzy list over the client's buffers and commands plus every repo
+/// and every file under the root. Ties go buffer > command > repo > file.
+async fn switch(State(s): State<S>, Json(b): Json<SwitchB>) -> ApiResult<Json<Value>> {
+    let limit = b.limit.unwrap_or(40).clamp(1, 200);
+    let s2 = s.clone();
+    let items = tokio::task::spawn_blocking(move || {
+        // (kind rank, label, the item as returned)
+        let mut all: Vec<(u8, String, Value)> = Vec::new();
+        for e in b.extra.into_iter().take(2000) {
+            let Some(label) = e.get("label").and_then(|l| l.as_str()).map(str::to_owned) else { continue };
+            let rank = match e.get("kind").and_then(|k| k.as_str()) {
+                Some("buffer") => 0,
+                Some("command") => 1,
+                _ => 2,
+            };
+            all.push((rank, label, e));
+        }
+        let open: std::collections::HashSet<String> =
+            all.iter().filter(|a| a.0 == 0).map(|a| a.1.clone()).collect();
+        if let Ok(rd) = std::fs::read_dir(&s2.ctx.cfg.root) {
+            let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+            names.sort();
+            for name in names {
+                let Some(dir) = s2.ctx.project_dir(&name) else { continue };
+                if dir.join(".git").exists() {
+                    all.push((2, name.clone(), json!({ "kind": "repo", "label": name, "project": name })));
+                }
+                for f in project_files(&s2, &name, &dir).iter() {
+                    if open.contains(f.as_str()) {
+                        continue; // already listed as an open buffer
+                    }
+                    all.push((3, f.clone(), json!({ "kind": "file", "label": f, "path": f })));
+                }
+            }
+        }
+        let labels: Vec<String> = all.iter().map(|a| a.1.clone()).collect();
+        let ranked = fuzzy(&b.q, &labels, usize::MAX);
+        // fuzzy() returns label order for an empty query; map back by label position.
+        let mut by_label: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, l) in labels.iter().enumerate() {
+            by_label.entry(l.as_str()).or_default().push(i);
+        }
+        let mut used = vec![false; all.len()];
+        let mut out: Vec<(u32, u8, Value)> = Vec::new();
+        for r in ranked {
+            let label = r["path"].as_str().unwrap_or_default();
+            let Some(i) = by_label.get(label).and_then(|v| v.iter().copied().find(|&i| !used[i])) else { continue };
+            used[i] = true;
+            let mut item = all[i].2.clone();
+            item["score"] = r["score"].clone();
+            item["indices"] = r["indices"].clone();
+            out.push((r["score"].as_u64().unwrap_or(0) as u32, all[i].0, item));
+        }
+        out.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        out.into_iter().take(limit).map(|o| o.2).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    Ok(Json(json!({ "items": items })))
 }
 
 // --- file ops --------------------------------------------------------------------------------

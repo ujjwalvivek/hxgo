@@ -400,7 +400,8 @@ struct PtyQ {
     kind: Option<String>,
 }
 
-async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, up: WebSocketUpgrade) -> Response {
+async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, h: axum::http::HeaderMap, uri: axum::http::Uri, up: WebSocketUpgrade) -> Response {
+    let client = crate::session::client_of(&h, &uri);
     if !valid_id(&q.id) {
         return bad("shell id: 1-32 of [A-Za-z0-9_-]").into_response();
     }
@@ -422,7 +423,16 @@ async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, up: WebSocketUpgrade) -> 
         Ok(Err(e)) => return ApiErr(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")).into_response(),
         Err(e) => return ApiErr(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    up.max_message_size(1 << 20).on_upgrade(move |sock| pump(sh, sock))
+    up.max_message_size(1 << 20).on_upgrade(move |sock| async move {
+        let sess = crate::session::get_session();
+        if let Some(c) = &client {
+            sess.socket_opened(c);
+        }
+        pump(sh, sock, client.clone()).await;
+        if let Some(c) = &client {
+            sess.socket_closed(c);
+        }
+    })
 }
 
 #[derive(Deserialize)]
@@ -433,7 +443,7 @@ struct ClientMsg {
 
 /// Output goes out as binary frames (raw bytes; xterm takes Uint8Array), so multibyte
 /// characters split across reads are never mangled.
-async fn pump(sh: Arc<Shell>, mut sock: WebSocket) {
+async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
     let (replay, mut rx) = sh.attach();
     if !replay.is_empty() && sock.send(Message::Binary(replay.into())).await.is_err() {
         return;
@@ -446,6 +456,13 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket) {
     // (seen when a phone wakes, reattaches and types at once). Hold input briefly after a resize.
     let mut hold: Option<tokio::time::Instant> = None;
     let mut held: Vec<u8> = Vec::new();
+    let evicted = async move {
+        match client {
+            Some(c) => crate::session::evicted(&c).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(evicted);
     loop {
         let release = async {
             match hold {
@@ -454,6 +471,10 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket) {
             }
         };
         tokio::select! {
+            by = &mut evicted => {
+                crate::session::send_evicted(&mut sock, &by).await;
+                break;
+            }
             _ = release => {
                 hold = None;
                 if !held.is_empty() { sh.write(&std::mem::take(&mut held)); }

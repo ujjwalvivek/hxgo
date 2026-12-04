@@ -4,6 +4,7 @@ mod events;
 mod files;
 mod git;
 mod pty;
+mod session;
 mod state;
 pub mod util;
 
@@ -47,6 +48,7 @@ pub fn router(ctx: Ctx) -> Router {
         .merge(pty::routes())
         .merge(events::routes())
         .merge(state::routes())
+        .merge(session::routes())
         // Unknown /api routes answer JSON 404 instead of falling through to the SPA.
         .route("/api/{*rest}", axum::routing::any(|| async { util::not_found("no such api route") }))
         .with_state(s)

@@ -150,7 +150,31 @@ pub fn check(method: &Method, path: &str, h: &HeaderMap) -> Result<(), &'static 
 /// Middleware form of [`check`]. Mount it on the whole app (main.rs) so `/ws/edit` is covered too.
 pub async fn guard(req: Request, next: Next) -> Response {
     match check(req.method(), req.uri().path(), req.headers()) {
-        Ok(()) => next.run(req).await,
+        Ok(()) => {
+            // One phone at a time (see session.rs). Requests without a client id aren't limited.
+            let path = req.uri().path().to_string();
+            if crate::session::limited(&path) {
+                if let Some(c) = crate::session::client_of(req.headers(), req.uri()) {
+                    if !crate::session::valid_client(&c) {
+                        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "bad client id" }))).into_response();
+                    }
+                    let take = crate::session::wants_takeover(req.headers(), req.uri());
+                    let me = crate::session::short_ua(req.headers());
+                    if let crate::session::Verdict::Elsewhere { by, since } = crate::session::get_session().admit(&c, take, &me) {
+                        if path.starts_with("/ws/") {
+                            use axum::extract::FromRequestParts;
+                            let (mut parts, _) = req.into_parts();
+                            return match axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
+                                Ok(up) => crate::session::busy_ws(up, by, since),
+                                Err(e) => e.into_response(),
+                            };
+                        }
+                        return crate::session::busy_http(&by, since);
+                    }
+                }
+            }
+            next.run(req).await
+        }
         Err(why) => {
             tracing::warn!(path = %req.uri().path(), why, "request refused by guard");
             (StatusCode::FORBIDDEN, Json(serde_json::json!({ "error": why }))).into_response()

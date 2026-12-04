@@ -117,8 +117,18 @@ pub fn start_cache_invalidation(s: S) {
     });
 }
 
-async fn ws(State(s): State<S>, up: WebSocketUpgrade) -> Response {
-    up.max_message_size(64 * 1024).on_upgrade(move |sock| pump(s, sock))
+async fn ws(State(s): State<S>, h: axum::http::HeaderMap, uri: axum::http::Uri, up: WebSocketUpgrade) -> Response {
+    let client = crate::session::client_of(&h, &uri);
+    up.max_message_size(64 * 1024).on_upgrade(move |sock| async move {
+        let sess = crate::session::get_session();
+        if let Some(c) = &client {
+            sess.socket_opened(c);
+        }
+        pump(s, sock, client.clone()).await;
+        if let Some(c) = &client {
+            sess.socket_closed(c);
+        }
+    })
 }
 
 fn wire(ctx: &Ctx, e: &Event) -> serde_json::Value {
@@ -129,10 +139,22 @@ fn wire(ctx: &Ctx, e: &Event) -> serde_json::Value {
     }
 }
 
-async fn pump(s: S, mut sock: WebSocket) {
+async fn pump(s: S, mut sock: WebSocket, client: Option<String>) {
     let mut rx = s.ctx.bus.subscribe();
+    let me = client.clone();
+    let evicted = async move {
+        match me {
+            Some(c) => crate::session::evicted(&c).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(evicted);
     loop {
         tokio::select! {
+            by = &mut evicted => {
+                crate::session::send_evicted(&mut sock, &by).await;
+                break;
+            }
             ev = rx.recv() => {
                 let msg = match ev {
                     Ok(e) => wire(&s.ctx, &e),
