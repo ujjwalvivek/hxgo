@@ -16,8 +16,9 @@ function connect(q: string): Promise<Sock> {
 }
 const uid = (s: string) => `e2e-${s}-${Date.now().toString(36)}`
 
+// Every test's `a` takes over: the previous test's holder keeps the slot for 30 s after it closes.
 test('a second client is told busy and closed with 4409', async () => {
-  const a = await connect(`client=${uid('a')}`)
+  const a = await connect(`client=${uid('a')}&takeover=1`)
   try {
     await sleep(200)
     const b = await connect(`client=${uid('b')}`)
@@ -28,7 +29,7 @@ test('a second client is told busy and closed with 4409', async () => {
 })
 
 test('a second client is refused over HTTP with 409 busy', async () => {
-  const a = await connect(`client=${uid('a')}`)
+  const a = await connect(`client=${uid('a')}&takeover=1`)
   try {
     await sleep(200)
     const r = await hfetch('/api/projects', { headers: { 'x-hxgo-client': uid('b') } })
@@ -40,7 +41,7 @@ test('a second client is refused over HTTP with 409 busy', async () => {
 })
 
 test('takeover evicts the old holder with 4410', async () => {
-  const a = await connect(`client=${uid('a')}`)
+  const a = await connect(`client=${uid('a')}&takeover=1`)
   await sleep(200)
   const bid = uid('b')
   const b = await connect(`client=${bid}&takeover=1`)
