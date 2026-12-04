@@ -1,0 +1,32 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: web
+        working-directory: web
+        run: npm ci && npm run build
+      - name: grammars
+        shell: pwsh
+        run: pwsh -File server/grammars.ps1
+      - name: pack runtime
+        shell: pwsh
+        run: Compress-Archive -Path server/runtime/grammars, server/runtime/queries -DestinationPath server/runtime.zip -Force
+      - name: build
+        working-directory: server
+        run: cargo build --release --bin hxgo --features embed
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: RELEASE_NOTES.md
+          files: |
+            server/target/release/hxgo.exe
+            tools/install-autostart.ps1
+            tools/uninstall-autostart.ps1
