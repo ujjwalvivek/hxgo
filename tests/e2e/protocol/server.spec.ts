@@ -103,7 +103,11 @@ test.describe('tailscale identity gate', () => {
   test('no identity header: 401 everywhere', async () => {
     for (const p of ['/', '/api/projects', '/api/whoami']) expect((await fetch(base + p, { headers: H })).status, p).toBe(401)
     const ws = new WebSocket(base.replace('http', 'ws') + '/ws/edit', { origin: base })
-    const code = await new Promise<number>((r) => { ws.once('unexpected-response', (_q, res) => r(res.statusCode ?? 0)); ws.once('open', () => r(101)) })
+    // the refused upgrade's socket resets later: swallow that, and drop the socket, so it doesn't
+    // surface as an ECONNRESET in the next test
+    ws.on('error', () => {})
+    const code = await new Promise<number>((r) => { ws.once('unexpected-response', (_q, res) => { r(res.statusCode ?? 0); res.resume() }); ws.once('open', () => r(101)) })
+    ws.terminate()
     expect(code).toBe(401)
   })
 
