@@ -395,7 +395,7 @@ impl Manager {
             if self.missing.get(&cmd).copied().unwrap_or(false) {
                 continue;
             }
-            let Ok(bin) = helix_stdx::env::which(&cmd) else {
+            let Some(bin) = find_bin(&cmd) else {
                 self.missing.insert(cmd, true);
                 continue;
             };
@@ -439,11 +439,35 @@ fn with_tsserver_path(settings: Option<Value>) -> Option<Value> {
     Some(s)
 }
 
+/// Full path of a server command. On Windows npm puts three shims in `%APPDATA%\npm`: a bare
+/// shell script, a `.ps1` and a `.cmd`; only `.exe`/`.cmd`/`.bat` can be spawned (std runs a `.cmd`
+/// through `cmd.exe` with safe quoting), so look for exactly those, in that order, in every PATH dir.
+fn find_bin(cmd: &str) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return helix_stdx::env::which(cmd).ok();
+    }
+    let p = Path::new(cmd);
+    if p.is_absolute() {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    let path = std::env::var_os("PATH")?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    windows_candidates(cmd, dirs.into_iter()).find(|p| p.is_file())
+}
+
+fn windows_candidates(cmd: &str, dirs: impl Iterator<Item = PathBuf>) -> impl Iterator<Item = PathBuf> {
+    let lower = cmd.to_ascii_lowercase();
+    let exts: &[&str] =
+        if [".exe", ".cmd", ".bat"].iter().any(|e| lower.ends_with(e)) { &[""] } else { &[".exe", ".cmd", ".bat"] };
+    let cmd = cmd.to_string();
+    dirs.flat_map(move |d| exts.iter().map(|e| d.join(format!("{cmd}{e}"))).collect::<Vec<_>>())
+}
+
 /// tsserver.js of a global TypeScript 5/6 install. TypeScript 7 (the native port) has none;
 /// it serves LSP itself via `tsc --lsp --stdio`.
 fn global_tsserver() -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    if let Ok(tsc) = helix_stdx::env::which("tsc") {
+    if let Some(tsc) = find_bin("tsc") {
         // unix: bin/tsc -> ../lib/node_modules/typescript/bin/tsc
         if let Ok(real) = std::fs::canonicalize(&tsc) {
             if let Some(pkg) = real.parent().and_then(Path::parent) {
@@ -562,6 +586,24 @@ pub fn strip_snippet(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn npm_shims_resolve_to_cmd() {
+        let d = std::env::temp_dir().join("hxgo-shim-test");
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["pyright-langserver", "pyright-langserver.ps1", "pyright-langserver.cmd"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        let found = windows_candidates("pyright-langserver", [d.clone()].into_iter()).find(|p| p.is_file());
+        assert_eq!(found, Some(d.join("pyright-langserver.cmd")));
+        std::fs::write(d.join("pyright-langserver.exe"), "").unwrap();
+        let found = windows_candidates("pyright-langserver", [d.clone()].into_iter()).find(|p| p.is_file());
+        assert_eq!(found, Some(d.join("pyright-langserver.exe")));
+        let found = windows_candidates("tool.cmd", [d.clone()].into_iter()).collect::<Vec<_>>();
+        assert_eq!(found, vec![d.join("tool.cmd")]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
     #[test]
     fn helpers() {
         let t = Rope::from("a😀b\nxy\n");
