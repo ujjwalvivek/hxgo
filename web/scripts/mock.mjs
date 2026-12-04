@@ -63,7 +63,7 @@ function frame(client) {
   const sels = ed.sel ? [{ l: ed.sel.l, from: ed.sel.from, to: ed.sel.to }] : []
   return { t: 'frame', ack: ed.acks[client] || 0, doc: { id: 1, rev: ed.rev, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, lang: 'rust', lines: ed.lines.length },
     mode: ed.mode, top: ed.top, lines, sels, cursors: [{ l: ed.cur.l, c: ed.cur.c, primary: true }],
-    status: { pos: `${ed.cur.l + 1}:${ed.cur.c + 1}`, sel: ed.sel ? (ed.sel.whole ? 'line' : lvl[ed.level] || '') : '', sels: 1, msg: ed.msg, diags: { e: 0, w: 1 } },
+    status: { pos: `${ed.cur.l + 1}:${ed.cur.c + 1}`, sel: ed.sel ? (ed.sel.whole ? 'line' : lvl[ed.level] || '') : '', sels: 1, msg: ed.msg, diags: { e: 0, w: 1 }, lsp: ed.path.endsWith('.rs') ? { name: 'rust-analyzer', state: 'ready', detail: '', progress: '' } : { name: 'taplo', state: 'none', detail: 'cargo install taplo-cli --features lsp' } },
     diags: [{ l: 4, from: 8, to: 12, sev: 'warning', msg: '`path` could be a &str const' }] }
 }
 const clamp = () => { ed.cur.l = Math.max(0, Math.min(ed.lines.length - 1, ed.cur.l)); ed.cur.c = Math.max(0, Math.min(ed.lines[ed.cur.l].length, ed.cur.c)); if (ed.cur.l < ed.top) ed.top = ed.cur.l; if (ed.cur.l >= ed.top + ed.rows) ed.top = ed.cur.l - ed.rows + 1 }
