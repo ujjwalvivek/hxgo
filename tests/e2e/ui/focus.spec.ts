@@ -16,6 +16,8 @@ function ptySent(page: Page) {
 const inputFocused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'input')
 
 async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[], word: string) {
+  // keys typed before the program draws (opencode's cold start) have nowhere to go yet
+  await expect.poll(() => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('').trim().length), { timeout: 45_000 }).toBeGreaterThan(0)
   for (let i = 0; i < 3; i++) {
     await page.getByTestId(tapTarget).tap()
     await page.waitForTimeout(300)
@@ -31,6 +33,7 @@ async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[]
 
 test('agent: repeated taps keep the keyboard on the hidden input and keys reach the pty', async ({ page, app }) => {
   test.skip(!onPath('opencode'), 'opencode is not installed')
+  test.setTimeout(90_000)
   const sent = ptySent(page)
   await app.key('agent').tap()
   await expect(app.agent.screen).toBeVisible()

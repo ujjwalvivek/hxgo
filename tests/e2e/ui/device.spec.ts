@@ -40,8 +40,9 @@ test('space opens the quick switcher; typing filters and Enter opens', async ({ 
   await app.key('space').tap()
   await expect(app.switcher.panel).toBeVisible()
   await page.keyboard.type('lib.rs')
-  // lib.rs may already be open from an earlier test: then it is listed as a buffer, not a file
-  await expect(app.switcher.item().filter({ hasText: 'lib.rs' }).first()).toBeVisible()
+  // Enter opens the first item: wait for the search to put lib.rs there (a buffer if an earlier
+  // test left it open, else a file), not just for the idle list to show it somewhere
+  await expect(app.switcher.item().first()).toContainText('lib.rs')
   await page.keyboard.press('Enter')
   await expect(app.switcher.panel).toBeHidden()
   await expect(app.docName).toHaveText(/(^|\/)lib\.rs$/)

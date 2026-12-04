@@ -195,8 +195,12 @@ test.describe('terminal', () => {
     await show(ed, app, 'alpha/src/lib.rs')
     await app.key('term').tap()
     await app.term.input.tap()
-    // the shell is shared across tests and may sit in another project: refs resolve against its cwd
-    await page.keyboard.type(`Set-Location '${disk('alpha')}'; Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1`)
+    // the shell is shared across tests and may sit in another project: refs resolve against the
+    // cwd the command started in, so move there with a command of its own first
+    await page.keyboard.type(`Set-Location '${disk('alpha')}'`)
+    await page.keyboard.press('Enter')
+    await expect(app.term.blocks.filter({ hasText: 'Set-Location' }).last()).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
+    await page.keyboard.type('Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1')
     await page.keyboard.press('Enter')
     const block = app.term.blocks.filter({ hasText: 'boom' }).last()
     await expect(block).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
