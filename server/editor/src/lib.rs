@@ -58,13 +58,17 @@ enum In {
     Scroll { top: usize },
     Search { pattern: String, #[serde(default)] backwards: bool },
     Command { line: String },
+    Switch { id: u64 },
     Buffers,
 }
 
 pub fn router(ctx: Ctx) -> Router {
     let shared = shared(ctx);
     spawn_background(shared.clone());
-    Router::new().route("/ws/edit", get(ws_edit)).with_state(shared)
+    Router::new()
+        .route("/ws/edit", get(ws_edit))
+        .route("/api/buffers", get(api_buffers))
+        .with_state(shared)
 }
 
 fn shared(ctx: Ctx) -> Arc<Shared> {
@@ -72,20 +76,22 @@ fn shared(ctx: Ctx) -> Arc<Shared> {
     let (tx, _) = broadcast::channel(64);
     let mut ed = Editor::new(loader, ctx.cfg.root.clone());
     let mut last_saved = String::new();
+    let mut restored_acks = HashMap::new();
     if let Some(s) = session::Session::load(&ctx.cfg.root) {
         let c = ctx.clone();
+        restored_acks = s.acks();
         let warnings = s.restore(&mut ed, &|p| c.safe_path(p, false).ok());
         tracing::info!(buffers = ed.docs.len(), ?warnings, "editor session restored");
         if !warnings.is_empty() {
             ed.msg = Some((Level::Warn, warnings.join("; ")));
         }
         ed.ensure_cursor_in_view();
-        last_saved = session::Session::capture(&ed).to_json();
+        last_saved = session::Session::capture(&ed).with_acks(restored_acks.clone()).to_json();
     }
     Arc::new(Shared {
         last_saved: Mutex::new(last_saved),
         ed: Mutex::new(ed),
-        acks: Mutex::new(HashMap::new()),
+        acks: Mutex::new(restored_acks),
         tx,
         ctx,
     })
@@ -145,7 +151,11 @@ fn spawn_background(sh: Arc<Shared>) {
 
 /// Write the session file if it changed (called about once a second).
 fn persist(sh: &Shared) {
-    let json = session::Session::capture(&sh.ed.lock()).to_json();
+    let json = {
+        let ed = sh.ed.lock();
+        let acks = sh.acks.lock().clone();
+        session::Session::capture(&ed).with_acks(acks).to_json()
+    };
     let mut last = sh.last_saved.lock();
     if *last == json {
         return;
@@ -172,6 +182,16 @@ fn publish(sh: &Shared, out: Outcome) {
 
 async fn ws_edit(State(sh): State<Arc<Shared>>, ws: WebSocketUpgrade) -> Response {
     ws.max_message_size(1 << 20).on_upgrade(move |socket| session(sh, socket))
+}
+
+/// Open buffers for the quick switcher: `{"items":[{"id","path","name","project","modified","current"}]}`.
+/// Switch with the `/ws/edit` message `{"t":"switch","id":N}` (or `open` with the path).
+async fn api_buffers(State(sh): State<Arc<Shared>>) -> axum::Json<serde_json::Value> {
+    let mut v = sh.ed.lock().buffers_json();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("t");
+    }
+    axum::Json(v)
 }
 
 static ANON: AtomicU64 = AtomicU64::new(1);
@@ -288,13 +308,17 @@ pub fn handle(sh: &Shared, client: &mut String, text: &str) -> Option<String> {
             }
         }
         In::Input { seq, text } => {
+            // Hold the editor lock across the seq check and the edit so a session snapshot
+            // always sees acks and text that agree.
+            let mut ed = sh.ed.lock();
             if fresh(client, seq) {
-                sh.ed.lock().input(&text);
+                ed.input(&text);
             }
         }
         In::Key { seq, key } => {
+            let mut ed = sh.ed.lock();
             if fresh(client, seq) {
-                if let Err(e) = sh.ed.lock().key(&key) {
+                if let Err(e) = ed.key(&key) {
                     out.msgs.push((Level::Warn, e));
                 }
             }
@@ -322,15 +346,11 @@ pub fn handle(sh: &Shared, client: &mut String, text: &str) -> Option<String> {
             out.msgs.extend(o.msgs);
             out.saved.extend(o.saved);
         }
-        In::Buffers => {
-            let items: Vec<_> = sh
-                .ed
-                .lock()
-                .buffers()
-                .into_iter()
-                .map(|(path, name, modified, current)| json!({"path": path, "name": name, "modified": modified, "current": current}))
-                .collect();
-            return Some(json!({"t": "buffers", "items": items}).to_string());
+        In::Buffers => return Some(sh.ed.lock().buffers_json().to_string()),
+        In::Switch { id } => {
+            if let Err(e) = sh.ed.lock().switch_to(id) {
+                out.msgs.push((Level::Error, e));
+            }
         }
     }
     // Messages the engine set itself (e.g. "yanked 2 selections") also go out as `msg`.

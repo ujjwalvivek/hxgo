@@ -28,7 +28,8 @@ The server owns all editor state (open buffers, selections, history, mode, scrol
 process-global editor, **not** per connection, so a phone that sleeps and reconnects gets its session back.
 The session also survives a server restart: about once a second (when something changed) the server writes open
 buffers (full text of unsaved ones), selections, scroll, mode, active buffer, the yank register and last search to
-`<HXGO_ROOT>\.hxgo\editor-session.json`, and restores it at startup. Undo history is not kept; a restored unsaved
+`<data>\editor-session.json` (`<data>` = `HXGO_DATA`, else `%LOCALAPPDATA%\hxgo`), and restores it at startup,
+together with each client's last applied seq, so a replay after a restart is still applied exactly once. Undo history is not kept; a restored unsaved
 buffer shows modified and `u` goes back to the version on disk. Files that vanished are dropped with a `status.msg` warning.
 Only one client is expected; if two connect, both get frames.
 
@@ -47,8 +48,9 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"search","pattern":"re","backwards":false}` | regex search from cursor, select the match; pattern is remembered for `search_next`. |
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
+| `{"t":"switch","id":N}` | switch to an open buffer by `doc.id` (quick switcher; works for scratch buffers). |
 
-`seq` is a per-client counter on `input`/`key` that keeps rising across reconnects. The server remembers the last
+`seq` is a per-client counter on `input`/`key` that keeps rising across reconnects (and page reloads: keep it in localStorage). The server remembers the last
 seq applied **per client id**, silently skips any `input`/`key` with `seq <=` that, and every frame a connection
 receives carries that client's value as `ack`. After `hello` the client replays its unacked queue. If the server has
 no record of the client (it restarted), it adopts `last_seq` from hello so replays are not applied twice.
@@ -138,7 +140,9 @@ Errors come back as `msg` with level `error`.
 by `pwsh -File server/grammars.ps1`, from the same helide-rs commit as helix-core. Without them files still open, just
 uncoloured, and `expand_selection` / tree-sitter text objects reply with a `msg`.
 
-**buffers** `{"t":"buffers","items":[{"path":"…","name":"main.rs","modified":false,"current":true}]}`
+**buffers** `{"t":"buffers","items":[{"id":3,"path":"…","name":"main.rs","project":"notes-cli","modified":false,"current":true}]}`
+(`path` is `""` and `project` null for a scratch buffer). The same list, without `"t"`, is at **`GET /api/buffers`** for the
+quick switcher; switch with `{"t":"switch","id":N}` on `/ws/edit`.
 
 **reloaded** — not a separate msg: when a file changes on disk (opencode edited it) and the buffer is unmodified,
 the server reloads it and pushes a frame plus `msg` "reloaded main.rs". If the buffer is modified it sends a `msg` warn
@@ -182,6 +186,11 @@ Errors: non-2xx with `{"error":"…"}`.
 - `GET /api/git/diff?project=p&path=src/main.rs` → `{"diff":"unified diff text"}`
 After any mutating call publish `Event::GitChanged`.
 
+### UI state — `/api/state`
+A JSON object the UI owns (open panel, selected repo, tabs…), stored server-side in `<data>/ui-state.json`.
+`GET /api/state` returns it (`{}` at first). `PUT` with an object replaces it; `PATCH` with an object sets top-level keys,
+a `null` value deletes that key. Max 256 KB. `<data>` = `HXGO_DATA`, else `%LOCALAPPDATA%\hxgo`.
+
 ### Live events — `GET /ws/events` (WebSocket, server → client JSON)
 `{"t":"fs_changed","paths":["notes-cli/src/main.rs"]}` (debounced 150 ms, ignored dirs filtered),
 `{"t":"git_changed","project":"notes-cli"}`, `{"t":"saved","path":"…"}`. The UI refreshes tree/git when it sees these.
@@ -191,11 +200,15 @@ After any mutating call publish `Event::GitChanged`.
 ## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli[&kind=pwsh|opencode]`
 
 Terminals are **persistent server-side** and keyed by `id` (1-32 of `[A-Za-z0-9_-]`, at most 12 live). Connecting to a
-live id reattaches and first replays the last 256 KB of output. A new id, or one whose process exited, spawns:
+live id reattaches and first replays the last 1 MB of output. A new id, or one whose process exited, spawns:
 - `kind=pwsh` (default): `pwsh -NoLogo -NoExit -Command . <runtime>/hxgo-profile.ps1` in the project folder (or root).
 - `kind=opencode`: the real **opencode TUI** (`opencode`, found via `HXGO_OPENCODE`, PATH, `~/.bun/bin`, `~/.opencode/bin`)
   with cwd = the projects root (`.devlogs`), always; `project` is ignored. This is the Agent panel (use `id=agent`).
 Both run under ConPTY with `TERM=xterm-256color`, `COLORTERM=truecolor`.
+
+**Terminals survive an hxgo restart.** Every 2 s the server saves live terminals (id, kind, project, last OSC 7 cwd)
+and their scrollback to `<data>/terminals/`. On start it respawns each with the same id in that folder, preloaded with
+the old scrollback and a dim `--- hxgo restarted ---` line. Exited or killed terminals are forgotten.
 
 `GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`
 (opencode: `kind:"opencode"`, `title:"opencode"`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.

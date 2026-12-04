@@ -1,5 +1,6 @@
 //! Editor session persistence: open buffers (with unsaved edits), selections, scroll, mode and
-//! the active buffer are written to `<root>/.hxgo/editor-session.json` and restored at startup,
+//! the active buffer are written to `<data>/editor-session.json` (`HXGO_DATA`, else
+//! `%LOCALAPPDATA%\hxgo`, else `<root>/.hxgo`, the same data dir services uses) and restored at startup,
 //! so a server restart (or a reboot) puts the phone back exactly where it was.
 //!
 //! Undo history is not persisted. A restored buffer with unsaved edits gets them back as one
@@ -7,6 +8,7 @@
 use crate::engine::{Editor, Mode};
 use helix_core::{Range, Rope, Selection, SmallVec};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const VERSION: u32 = 1;
@@ -19,6 +21,10 @@ pub struct Session {
     register: Vec<String>,
     last_search: Option<String>,
     docs: Vec<DocState>,
+    /// Last applied input/key seq per client, saved with the text it produced so a replay
+    /// after a server restart is applied exactly once.
+    #[serde(default)]
+    acks: HashMap<String, u64>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -34,7 +40,15 @@ struct DocState {
 }
 
 pub fn file(root: &Path) -> PathBuf {
-    root.join(".hxgo").join("editor-session.json")
+    // Tests run with throwaway roots and must never touch the real session file.
+    if cfg!(test) {
+        return root.join(".hxgo").join("editor-session.json");
+    }
+    let data = std::env::var_os("HXGO_DATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("hxgo")))
+        .unwrap_or_else(|| root.join(".hxgo"));
+    data.join("editor-session.json")
 }
 
 impl Session {
@@ -55,7 +69,16 @@ impl Session {
             })
             .collect();
         let (register, last_search) = ed.registers();
-        Session { v: VERSION, cur: ed.cur, insert: ed.mode == Mode::Insert, register, last_search, docs }
+        Session { v: VERSION, cur: ed.cur, insert: ed.mode == Mode::Insert, register, last_search, docs, acks: HashMap::new() }
+    }
+
+    pub fn with_acks(mut self, acks: HashMap<String, u64>) -> Self {
+        self.acks = acks;
+        self
+    }
+
+    pub fn acks(&self) -> HashMap<String, u64> {
+        self.acks.clone()
     }
 
     pub fn to_json(&self) -> String {

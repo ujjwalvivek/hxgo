@@ -484,6 +484,31 @@ impl Editor {
         out
     }
 
+    /// Switch to an open buffer by its id (quick switcher; works for scratch buffers too).
+    pub fn switch_to(&mut self, id: u64) -> Result<(), String> {
+        let i = self.docs.iter().position(|d| d.id == id).ok_or_else(|| format!("no buffer {id}"))?;
+        self.leave_insert();
+        self.cur = i;
+        self.ensure_cursor_in_view();
+        Ok(())
+    }
+
+    /// JSON list for `buffers` replies and GET /api/buffers.
+    pub fn buffers_json(&self) -> serde_json::Value {
+        let items: Vec<_> = self
+            .docs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let path = d.path.as_deref().map(|p| rel(&self.root, p));
+                serde_json::json!({"id": d.id, "path": path.clone().unwrap_or_default(), "name": d.name(),
+                    "project": path.as_deref().and_then(|p| p.split('/').next()),
+                    "modified": d.is_modified(), "current": i == self.cur})
+            })
+            .collect();
+        serde_json::json!({"t": "buffers", "items": items})
+    }
+
     pub fn buffers(&self) -> Vec<(String, String, bool, bool)> {
         self.docs
             .iter()

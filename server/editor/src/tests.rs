@@ -438,3 +438,46 @@ fn session_skips_missing_files() {
     assert_eq!(ed2.docs.len(), 1);
     assert_eq!(ed2.doc().name(), "a.txt");
 }
+
+#[test]
+fn burst_replay_after_blip_and_restart_is_exactly_once() {
+    let f = fixture("a.txt", "\n");
+    let sh = test_shared(&f.root);
+    let mut c = String::new();
+    handle(&sh, &mut c, r#"{"t":"hello","rows":10,"cols":30,"client":"p","last_seq":0}"#);
+    handle(&sh, &mut c, r#"{"t":"open","path":"proj/a.txt"}"#);
+    handle(&sh, &mut c, r#"{"t":"cmd","name":"insert_mode"}"#);
+    for i in 1..=3 {
+        handle(&sh, &mut c, &format!(r#"{{"t":"input","seq":{i},"text":"{i}"}}"#));
+    }
+    // network blip: the offline queue replays 1..=6 on a new socket, some twice
+    let mut c2 = String::new();
+    handle(&sh, &mut c2, r#"{"t":"hello","rows":10,"cols":30,"client":"p","last_seq":3}"#);
+    for i in [1, 2, 3, 4, 5, 5, 6, 4] {
+        handle(&sh, &mut c2, &format!(r#"{{"t":"input","seq":{i},"text":"{i}"}}"#));
+    }
+    handle(&sh, &mut c2, r#"{"t":"key","seq":7,"key":"Backspace"}"#);
+    handle(&sh, &mut c2, r#"{"t":"key","seq":7,"key":"Backspace"}"#);
+    assert_eq!(sh.ed.lock().doc().text.to_string(), "12345\n");
+    // persist, "restart", replay everything again: nothing doubles
+    persist(&sh);
+    drop(sh);
+    let sh2 = test_shared(&f.root);
+    let mut c3 = String::new();
+    let hello = handle(&sh2, &mut c3, r#"{"t":"hello","rows":10,"cols":30,"client":"p","last_seq":7}"#).unwrap();
+    let v: Value = serde_json::from_str(&hello).unwrap();
+    assert_eq!(v["ack"], 7);
+    assert_eq!(v["mode"], "insert");
+    for i in 5..=8 {
+        handle(&sh2, &mut c3, &format!(r#"{{"t":"input","seq":{i},"text":"{i}"}}"#));
+    }
+    assert_eq!(sh2.ed.lock().doc().text.to_string(), "123458\n");
+    // quick switcher
+    let b: Value = serde_json::from_str(&handle(&sh2, &mut c3, r#"{"t":"buffers"}"#).unwrap()).unwrap();
+    assert_eq!(b["items"][0]["path"], "proj/a.txt");
+    assert_eq!(b["items"][0]["project"], "proj");
+    let id = b["items"][0]["id"].as_u64().unwrap();
+    handle(&sh2, &mut c3, r#"{"t":"command","line":"new"}"#);
+    handle(&sh2, &mut c3, &format!(r#"{{"t":"switch","id":{id}}}"#));
+    assert_eq!(sh2.ed.lock().doc().name(), "a.txt");
+}
