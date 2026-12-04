@@ -2,6 +2,12 @@
 
 A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.2.3
+- Agent: type straight into opencode's own prompt with autocorrect, predictions and dictation; long-press the prompt for the iOS Paste menu.
+- Agent: taps click inside opencode (tabs, buttons, list items). Swipes still scroll. Turn on `sel` and drag to select, then `copy`; `paste` pastes the clipboard.
+- Editor: `y` also copies to the phone's clipboard. Paste from the clipboard with the `paste` key in insert mode or "paste from clipboard" in the space menu.
+- Terminal: a `paste` key; long-press command output to select and copy it.
+
 ## What's new in 0.2.2
 - Agent: the opencode screen repaints itself once a scroll settles, so stale letters no longer pile up down the left edge. Tap the size readout (e.g. 61x43) in the header to repaint by hand.
 - Terminals measure character widths with Unicode 11 tables, so emoji and wide symbols no longer push a row out of line.
