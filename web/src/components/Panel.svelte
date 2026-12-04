@@ -20,7 +20,7 @@
 <style>
   .scrim { position: absolute; inset: 0; background: var(--hx-scrim); z-index: 5; }
   .panel { position: absolute; top: 0; bottom: 0; left: 0; width: 88%; z-index: 6; animation: inL .16s ease-out; background: var(--hx-bg);
-    border-right: 1px solid var(--hx-accent); padding: 0 4px max(4px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+    border-right: 1px solid var(--hx-accent); padding: 0 4px 4px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
   /* tabs read like a tmux window list: the active one is a solid block */
   .tabs { display: flex; flex-shrink: 0; height: 26px; margin: 0 -4px; border-bottom: 1px solid var(--hx-border); background: var(--hx-night); }
   .tabs button { height: 26px; padding: 0 12px; color: var(--hx-muted); display: flex; align-items: center; gap: 6px; border-right: 1px solid var(--hx-border); }

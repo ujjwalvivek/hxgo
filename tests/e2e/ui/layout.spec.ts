@@ -71,3 +71,19 @@ test('screenshot for visual review', async ({ page, app, ed }, info) => {
 async function document_fonts_ready(page: import('@playwright/test').Page) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
 }
+
+test('a bottom band sits under every view; keys and panels stop above it', async ({ page, app }) => {
+  const foot = page.getByTestId('foot')
+  const vp = page.viewportSize()!
+  const fb = (await foot.boundingBox())!
+  expect(fb.y + fb.height).toBeGreaterThanOrEqual(vp.height - 1)
+  expect(fb.height).toBeGreaterThanOrEqual(20)
+  const above = async (testid: string) => {
+    const b = (await page.getByTestId(testid).boundingBox())!
+    expect(b.y + b.height, `${testid} ends above the band`).toBeLessThanOrEqual(fb.y + 1)
+  }
+  await above('pad')
+  await app.key('files').tap(); await above('panel-files'); await app.files.close.tap()
+  await app.key('term').tap(); await above('panel-term'); await app.term.close.tap()
+  await app.key('agent').tap(); await above('panel-agent'); await app.agent.close.tap()
+})

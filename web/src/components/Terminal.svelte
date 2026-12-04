@@ -81,14 +81,14 @@
         {#each view as v (v.b.id)}
           {@const p = preview(v)}
           <div class="blk" data-testid="term-block" data-status={v.b.exit == null ? 'running' : v.fails ? 'err' : 'ok'} class:bad={v.fails} class:live={v.b.exit == null}>
-            <button class="bh" onclick={() => toggle(v.b)}>
+            <button class="bh" onpointerdown={keep} onclick={() => toggle(v.b)}>
               <span class="cmd ell"><Icon n="chev" class="pc" />{v.b.cmd || '(command)'}</span>
               {#if v.b.exit == null}<span class="run"><Icon n="spin" spin />{dur(v.b)}</span>
               {:else if v.fails}<span class="no"><Icon n="times" />exit {v.b.exit}{dur(v.b) ? ` · ${dur(v.b)}` : ''}</span>
               {:else}<span class="ok"><Icon n="check" />{dur(v.b)}</span>{/if}
             </button>
             {#if p.show.length}<pre class="out">{p.show.join('\n')}</pre>{/if}
-            {#if p.folded > 0}<button class="fold" onclick={() => toggle(v.b)}>{v.b.open ? 'fold' : `+${p.folded} lines`}</button>{/if}
+            {#if p.folded > 0}<button class="fold" onpointerdown={keep} onclick={() => toggle(v.b)}>{v.b.open ? 'fold' : `+${p.folded} lines`}</button>{/if}
             {#each v.refs as r}<button data-testid="term-ref" class="ref" onclick={() => openRef(r)}><Icon n={fileIcon(r.w)[0]} />{r.w.split('/').slice(1).join('/')}:{r.line}{r.col ? `:${r.col}` : ''}<span class="go">open</span></button>{/each}
           </div>
         {/each}

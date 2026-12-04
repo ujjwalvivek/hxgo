@@ -37,7 +37,7 @@
 </div>
 
 <style>
-  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 0 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; }
+  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 0 3px 3px; background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; }
   .head { display: flex; align-items: center; justify-content: space-between; height: 24px; margin: 0 -3px; padding-left: 7px; border-bottom: 1px solid var(--hx-border); }
   .head .cap { color: var(--hx-accent); font-weight: 600; }
   .x { height: 24px; padding: 0 10px; color: var(--hx-muted); display: grid; place-items: center; }

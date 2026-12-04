@@ -39,7 +39,7 @@
 </div>
 
 <style>
-  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 0 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); }
+  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 0 3px 3px; background: var(--hx-night); border-top: 1px solid var(--hx-accent); }
   /* tmux-style window list: index, glyph, name. state shows in the index cell */
   .bar { display: flex; height: 31px; margin: 0 -3px; border-bottom: 1px solid var(--hx-border); }
   .tab { flex: 1; display: flex; align-items: center; gap: 6px; padding-right: 6px; font-size: 12px; color: var(--hx-muted); border-right: 1px solid var(--hx-border); }

@@ -130,12 +130,18 @@
     <Agent shown={app.sheet === 'agent'} />
     {#if toastShown}<button class="toast {toastShown.level}" onclick={() => (toastShown = null)}>{toastShown.text}</button>{/if}
   </div>
+  <!-- the same band under every view: room for the home-indicator swipe, so keys never sit on the
+       screen edge where iOS swallows the first tap. Hidden while the keyboard is up. -->
+  {#if !vh}<footer class="foot" data-testid="foot" aria-hidden="true"><img src="/wordmark/wordmark-dark.svg" alt="" height="12"></footer>{/if}
 </div>
 
 <style>
   .app { position: fixed; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--hx-bg);
     padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .kb { position: fixed; top: 0; left: 0; width: 2px; height: 2px; font-size: 16px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; caret-color: transparent; color: transparent; background: transparent; z-index: -1; }
+  .foot { flex-shrink: 0; height: max(26px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; background: var(--hx-night);
+    border-top: 1px solid var(--hx-border); pointer-events: none; }
+  .foot img { height: 12px; width: auto; opacity: .55; }
   .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
   .ed { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: pointer; position: relative; }
   .toast { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 20; padding: 8px 10px; text-align: left; background: var(--hx-night); border: 1px solid var(--hx-border); border-left: 3px solid var(--hx-accent);

@@ -126,7 +126,7 @@
 </div>
 
 <style>
-  .sw { flex-shrink: 0; display: flex; flex-direction: column; max-height: 62%; background: var(--hx-night); border-top: 1px solid var(--hx-accent); padding-bottom: env(safe-area-inset-bottom); }
+  .sw { flex-shrink: 0; display: flex; flex-direction: column; max-height: 62%; background: var(--hx-night); border-top: 1px solid var(--hx-accent); }
   .q { flex-shrink: 0; display: flex; align-items: center; gap: 6px; height: 32px; padding-left: 8px; border-bottom: 1px solid var(--hx-border); cursor: text; }
   .q :global(.qi) { color: var(--hx-muted); }
   .txt { flex: 1; min-width: 0; font-size: 12px; white-space: pre; overflow: hidden; display: flex; align-items: center; }
