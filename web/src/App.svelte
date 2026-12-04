@@ -96,7 +96,7 @@
   <TopBar />
   <div class="main">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="ed" onclick={codeTap} ontouchstart={swStart} ontouchend={swEnd}><Code /><Splash /><Hover /></div>
+    <div class="ed" onclick={codeTap} ontouchstart={swStart} ontouchend={swEnd}><Code onTap={codeTap} /><Splash /><Hover /></div>
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->

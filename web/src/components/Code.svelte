@@ -4,6 +4,7 @@
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
 
+  let { onTap } = $props()
   const LH = 18
   let box = $state(), probe = $state()
   const v = $derived(editor.view)
@@ -74,14 +75,26 @@
     })
   })
 
-  function tap(e) {
-    const row = e.target.closest?.('.row')
-    if (!row || !v) return
+  // Taps are handled on touchend, not click: WebKit moves a click to the nearest button within a
+  // finger's reach, so a tap on the first line used to open the top bar's Files/Git panel.
+  let t0 = null
+  function touchStart(e) { const t = e.touches[0]; t0 = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null }
+  function touchEnd(e) {
+    const t = e.changedTouches[0], s = t0; t0 = null
+    if (!s || !t || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10 || Date.now() - s.at > 600) return
+    e.preventDefault() // no click after this touch, so nothing else gets it
+    tapAt(document.elementFromPoint(t.clientX, t.clientY), t.clientX, t.clientY)
+    onTap?.()
+  }
+  function tap(e) { tapAt(e.target, e.clientX, e.clientY) }
+  function tapAt(target, x, y) {
+    const row = target?.closest?.('.row')
+    if (!row || !v || !box.contains(row)) return
     const n = +row.dataset.n
     let col = 0
-    if (e.target.closest('.txt')) {
-      const r = document.caretRangeFromPoint?.(e.clientX, e.clientY)
-      const p = !r && document.caretPositionFromPoint?.(e.clientX, e.clientY)
+    if (target.closest('.txt')) {
+      const r = document.caretRangeFromPoint?.(x, y)
+      const p = !r && document.caretPositionFromPoint?.(x, y)
       const node = r ? r.startContainer : p?.offsetNode
       const off = r ? r.startOffset : p?.offset ?? 0
       let o = off
@@ -89,7 +102,7 @@
       if (node?.nodeType === 3 && o > 0) {
         const rg = document.createRange(); rg.setStart(node, o - 1); rg.setEnd(node, o)
         const b = rg.getBoundingClientRect()
-        if (e.clientX >= b.left && e.clientX < b.right && e.clientY >= b.top && e.clientY < b.bottom) o -= 1
+        if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) o -= 1
       }
       const span = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-c]')
       if (span && row.contains(span)) col = span.classList.contains('eol') ? +span.dataset.c : +span.dataset.c + o
@@ -98,7 +111,7 @@
       const txt = row.querySelector('.txt'), last = txt?.lastElementChild
       if (last) {
         const lb = last.getBoundingClientRect()
-        if (e.clientY >= lb.top && e.clientX >= lb.right) col = (v.lines.find((l) => l.n === n)?.text.length) ?? col
+        if (y >= lb.top && x >= lb.right) col = (v.lines.find((l) => l.n === n)?.text.length) ?? col
       }
     }
     editor.tap(n, col)
@@ -106,7 +119,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="code" data-testid="editor" bind:this={box} onclick={tap} onmousedown={(e) => insert && e.preventDefault()} class:ins={insert}>
+<div class="code" data-testid="editor" bind:this={box} onclick={tap} ontouchstart={touchStart} ontouchend={touchEnd} onmousedown={(e) => insert && e.preventDefault()} class:ins={insert}>
   <span class="probe" bind:this={probe} aria-hidden="true">MMMMMMMMMM</span>
   {#if v && (v.lines?.length > 1 || v.lines?.[0]?.text || v.doc?.path)}
     {#each v.lines as line (line.n)}
