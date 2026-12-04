@@ -2,6 +2,12 @@
 
 A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.2.0
+- iPhone home-screen app fills the screen again: no blank band at the bottom, top bar clear of the status bar after the keyboard closes (works around the iOS 26 viewport bug).
+- Drag the editor to scroll, with a flick to keep it going. The view stays put until the cursor moves.
+- Agent: opencode reconnects to a clean, redrawn screen, and a hxgo restart no longer replays its old output with repeated "hxgo restarted" lines.
+- Terminal: `ls` / `dir` use a narrow table so names don't wrap a letter at a time; short output shows in full instead of folding to the last two lines.
+
 ## Prerequisites (on the PC)
 - Windows 10/11, [PowerShell 7](https://aka.ms/powershell), [Git](https://git-scm.com)
 - [Tailscale](https://tailscale.com/download) on the PC and the phone, same tailnet, with MagicDNS and HTTPS certificates turned on in the admin console
