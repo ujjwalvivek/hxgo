@@ -827,6 +827,10 @@ impl Editor {
 
     // ---------------------------------------------------------------- session restore
 
+    pub fn set_register(&mut self, text: String) {
+        self.register = vec![text];
+    }
+
     pub fn registers(&self) -> (Vec<String>, Option<String>) {
         (self.register.clone(), self.last_search.clone())
     }

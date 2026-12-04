@@ -414,3 +414,18 @@ test.describe('search', () => {
     expect(ed.msgsSince(mark).length + (ed.frame.status.msg ? 1 : 0)).toBeGreaterThan(0)
   })
 })
+
+test.describe('phone clipboard', () => {
+  test('register reply carries the yank; set_register feeds paste', async ({ ed }) => {
+    await ed.open(scratch('clip.txt', T))
+    await ed.cmd('move_next_word_end')
+    await ed.cmd('yank')
+    const r = await ed.sendUntil<{ t: 'register'; text: string }>({ t: 'register' }, (m) => m.t === 'register')
+    expect(r.text).toBe('one')
+    await ed.send({ t: 'set_register', text: 'XY' })
+    await ed.cmd('collapse_selection')
+    await ed.cmd('goto_line_start')
+    const f = await ed.cmd('paste_before')
+    expect(f.lines[0].text).toBe('XYone two three')
+  })
+})

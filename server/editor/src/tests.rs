@@ -508,3 +508,13 @@ fn search_count_and_replace() {
     f.ed.search("", false).unwrap();
     assert!(f.ed.search_status().is_null());
 }
+
+#[test]
+fn clipboard_text_pastes_through_the_register() {
+    let mut f = fixture("a.txt", "one\n");
+    f.ed.set_register("two ".into());
+    run(&mut f.ed, &["paste_before"]);
+    assert_eq!(f.ed.doc().text.to_string(), "two one\n");
+    run(&mut f.ed, &["goto_line_start", "extend_line_below", "yank"]);
+    assert_eq!(f.ed.registers().0.join("\n"), "two one\n");
+}

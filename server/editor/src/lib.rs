@@ -67,6 +67,11 @@ enum In {
     /// Insert item `index` of the last `completion` reply.
     CompleteAccept { index: usize, seq: Option<u64> },
     Buffers,
+    /// Reply `register` with the yank register's text (selections joined by newlines), so the
+    /// client can put a yank on the phone's clipboard.
+    Register,
+    /// Fill the yank register from the phone's clipboard (then `paste_after` pastes it).
+    SetRegister { text: String },
     /// Literal, case-sensitive replace (one match, or `all` as one undo step).
     Replace { pattern: String, with: String, #[serde(default)] all: bool, seq: Option<u64> },
 }
@@ -309,7 +314,7 @@ pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<Strin
         *last = seq;
         true
     };
-    if !matches!(msg, In::Hello { .. } | In::Resize { .. } | In::Scroll { .. } | In::Buffers) {
+    if !matches!(msg, In::Hello { .. } | In::Resize { .. } | In::Scroll { .. } | In::Buffers | In::Register) {
         sh.ed.lock().msg = None;
     }
     match msg {
@@ -464,6 +469,14 @@ pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<Strin
             out.saved.extend(o.saved);
         }
         In::Buffers => return Some(sh.ed.lock().buffers_json().to_string()),
+        In::Register => {
+            let text = sh.ed.lock().registers().0.join("\n");
+            return Some(json!({"t": "register", "text": text}).to_string());
+        }
+        In::SetRegister { text } => {
+            sh.ed.lock().set_register(text);
+            out.frame = false;
+        }
         In::Switch { id } => {
             if let Err(e) = sh.ed.lock().switch_to(id) {
                 out.msgs.push((Level::Error, e));
