@@ -1,6 +1,7 @@
 // /ws/edit client. The server owns the editor; we draw its frames. Typing is echoed
 // locally right away (single cursor, insert mode) and replayed on top of every frame
 // until the server acks it. Unacked input survives sleeps, reconnects and reloads.
+import { copyText, pasteText } from './clip.js'
 import { rsock, clientId, gate, api } from './api.js'
 
 const LS = localStorage
@@ -42,6 +43,7 @@ class Editor {
     if (m.t === 'buffers') { this.buffers = m.items || []; return }
     if (m.t === 'completion') { this.completion = this.view?.mode === 'insert' && m.items?.length ? m : null; return }
     if (m.t === 'hover') { this.hover = m.text || null; return }
+    if (m.t === 'register') { const w = this.#regWait.shift(); w?.(m.text ?? ''); return }
   }
 
   onFrame(f) {
@@ -93,6 +95,23 @@ class Editor {
   askCompletion() { clearTimeout(this.#ct); this.#ct = setTimeout(() => this.view?.mode === 'insert' && this.sock?.send({ t: 'complete' }), 120) }
   acceptCompletion(index) { this.completion = null; clearTimeout(this.#ct); this.push({ t: 'complete_accept', index }) }
   cmd(name, count = 1) { this.send({ t: 'cmd', name, count }) }
+  #regWait = []
+  /** y: yank, and put the yanked text on the phone's clipboard too (call from the tap). */
+  yank() {
+    this.cmd('yank')
+    const text = new Promise((res) => { this.#regWait.push(res); setTimeout(() => res(''), 4000) })
+    this.send({ t: 'register' })
+    copyText(text)
+  }
+  /** Paste the phone's clipboard after the selection (call from the tap). */
+  async pasteClipboard(before = false) {
+    const text = await pasteText()
+    if (text == null) { this.msg = { level: 'warn', text: 'clipboard not readable', at: Date.now() }; return }
+    if (!text) { this.msg = { level: 'info', text: 'clipboard is empty', at: Date.now() }; return }
+    if (this.view?.mode === 'insert') return this.input(text)
+    this.send({ t: 'set_register', text })
+    this.cmd(before ? 'paste_before' : 'paste_after')
+  }
   open(path, line) { this.send(line == null ? { t: 'open', path } : { t: 'open', path, line }) }
   tap(line, col) { this.send({ t: 'tap', line, col }) }
   scroll(top) { this.send({ t: 'scroll', top: Math.max(0, top) }) }

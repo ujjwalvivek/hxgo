@@ -18,7 +18,7 @@
     ['gg', 'top', c('goto_file_start'), 'goto_file_start'], ['%', 'all', c('select_all'), 'select_all'], ['ge', 'end', c('goto_last_line'), 'goto_last_line'],
   ]
   const act = [
-    ['c', 'change', () => onInsert('change_selection'), 'change_selection'], ['d', 'delete', c('delete_selection'), 'delete_selection'], ['y', 'yank', c('yank'), 'yank'],
+    ['c', 'change', () => onInsert('change_selection'), 'change_selection'], ['d', 'delete', c('delete_selection'), 'delete_selection'], ['y', 'yank', () => editor.yank(), 'yank'],
     ['p', 'paste', c('paste_after'), 'paste_after'], ['u', 'undo', c('undo'), 'undo'], ['U', 'redo', c('redo'), 'redo'],
     ['/', 'search', () => onPrompt('/'), 'search'], ['n', 'next', c('search_next'), 'search_next'], [':', 'command', () => onPrompt(':'), 'command'],
     ['spc', 'menu', () => onMenu(), 'space'], ['gd', 'goto def', c('goto_definition'), 'goto_definition'], ['i', 'insert', () => onInsert('insert_mode'), 'insert_mode'],

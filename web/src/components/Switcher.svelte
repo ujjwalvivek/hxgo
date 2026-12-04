@@ -28,6 +28,7 @@
     ['terminal', '2', () => onSheet('term')], ['agent', '3', () => onSheet('agent')], ['key grid', 'spc g', () => onGrid()],
     ['append', 'a', ins('append_mode')], ['insert at line end', 'A', ins('insert_at_line_end')], ['insert at line start', 'I', ins('insert_at_line_start')],
     ['open line below', 'o', ins('open_below')], ['open line above', 'O', ins('open_above')], ['paste before', 'P', run('paste_before')],
+    ['paste from clipboard', 'C-v', () => editor.pasteClipboard()], ['copy selection to clipboard', 'y', () => editor.yank()],
     ['indent', '>', run('indent')], ['unindent', '<', run('unindent')], ['toggle comment', 'C-c', run('toggle_comments')],
     ['search selection', '*', run('search_selection')], ['previous match', 'N', run('search_prev')], ['collapse selection', ';', run('collapse_selection')],
     ['keep primary selection', ',', run('keep_primary_selection')], ['flip selection', 'A-;', run('flip_selections')], ['match bracket', 'mm', run('match_brackets')],

@@ -49,7 +49,7 @@
   const chips = $derived.by(() => { term.blocks; app.project; const h = term.history(); return [...h, ...['git status', 'ls', 'cls'].filter((c) => !h.includes(c))].slice(0, 10) })
   const keys = [['esc', () => term.sink.key('Escape')], ['ctrl', () => (term.ctrl = !term.ctrl)], ['@tab', () => term.sink.key('Tab')],
     ['@up', () => term.sink.key('Up')], ['@down', () => term.sink.key('Down')], ['@left', () => term.sink.key('Left')], ['@right', () => term.sink.key('Right')],
-    ['C-c', () => term.send('\x03')], ['|', () => term.send('|')], ['~', () => term.send('~')], ['-', () => term.send('-')], ['/', () => term.send('/')], ['$', () => term.send('$')]]
+    ['C-c', () => term.send('\x03')], ['paste', () => term.pasteClipboard()], ['|', () => term.send('|')], ['~', () => term.send('~')], ['-', () => term.send('-')], ['/', () => term.send('/')], ['$', () => term.send('$')]]
   const title = $derived.by(() => {
     const i = term.shells.findIndex((s) => s.id === term.id)
     return `pwsh · ${app.project || 'root'} · shell ${i >= 0 ? i + 1 : term.id}${term.shells.length > 1 ? ` of ${term.shells.length}` : ''}`

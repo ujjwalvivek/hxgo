@@ -6,7 +6,7 @@
   let { onEsc } = $props()
   const keys = [['@tab', () => editor.key('Tab'), 'Tab'], ['@left', () => editor.key('Left'), 'Left'], ['@right', () => editor.key('Right'), 'Right'],
     ...['(', ')', '{', '}', '[', ']', ';', '"', "'", ':', '=', '<', '>', '&', '|', '!', '_', '-', '`', '#', '$', '\\'].map((ch) => [ch, () => editor.input(ch), ch]),
-    ['@up', () => editor.key('Up'), 'Up'], ['@down', () => editor.key('Down'), 'Down'], ['home', () => editor.key('Home'), 'Home'], ['end', () => editor.key('End'), 'End']]
+    ['@up', () => editor.key('Up'), 'Up'], ['@down', () => editor.key('Down'), 'Down'], ['home', () => editor.key('Home'), 'Home'], ['end', () => editor.key('End'), 'End'], ['paste', () => editor.pasteClipboard(), 'Paste']]
 </script>
 
 <div class="row" data-testid="keyrow">
