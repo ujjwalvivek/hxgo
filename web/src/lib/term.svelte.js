@@ -7,6 +7,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { api, rsock } from './api.js'
 import { app } from './app.svelte.js'
 import { ui } from './ui.svelte.js'
+import { copyText, pasteText } from './clip.js'
 
 const THEME = {
   background: '#1D0912', foreground: '#F1D1D9', cursor: '#D392A7', cursorAccent: '#1D0912', selectionBackground: '#72314A',
@@ -28,6 +29,9 @@ class Term {
   raw = $state(false)       // show the xterm screen instead of blocks
   alt = $state(false)       // program is on the alternate screen (vim, less, htop…)
   ctrl = $state(false)
+  clip = $state('')         // text the program put on the clipboard (OSC 52), waiting for a tap to copy it
+  clipAt = 0
+  focusInput = null         // Agent: focuses its prompt field (set by the panel)
   conn = $state('closed')
   cwd = ''
   term = null; fit = null; sock = null; el = null
@@ -50,6 +54,20 @@ class Term {
   }
 
   send(d) { this.sock?.send({ i: d }) }
+  /** Paste the phone's clipboard as a terminal paste (bracketed when the program asked for it). Call from a tap. */
+  async pasteClipboard() {
+    const t = await pasteText()
+    if (t == null) return app.say('clipboard not readable', 'warn')
+    if (t) this.term?.paste(t)
+  }
+  /** Copy what was selected: the program's own copy (OSC 52) if newer than `since`, else xterm's selection. Call from a tap. */
+  copySelection(since = 0) {
+    const text = this.clip && this.clipAt >= since ? this.clip : this.term?.getSelection() || ''
+    if (!text) { app.say('nothing selected', 'warn'); return false }
+    copyText(text).then((ok) => app.say(ok ? `copied ${text.length} chars` : 'copy failed', ok ? 'info' : 'error'))
+    this.term?.clearSelection()
+    return true
+  }
   /** Agent: ask for a blank screen and a full repaint from the TUI (stale cells after scrolling). */
   redraw() { if (this.kind !== 'pwsh') this.sock?.send({ redraw: true }) }
 
@@ -89,6 +107,14 @@ class Term {
       return true
     })
     p.registerOscHandler(7, (d) => { this.cwd = d; return true })
+    // OSC 52: a program copied text (opencode copies a mouse selection this way). iOS only lets a
+    // tap write the clipboard, so keep it for the copy key.
+    p.registerOscHandler(52, (d) => {
+      const b64 = d.slice(d.indexOf(';') + 1)
+      if (!b64 || b64 === '?') return true
+      try { this.clip = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); this.clipAt = performance.now() } catch {}
+      return true
+    })
     let raf = 0
     t.onWriteParsed(() => {
       if (raf) return

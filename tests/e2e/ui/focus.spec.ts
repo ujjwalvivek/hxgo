@@ -31,13 +31,26 @@ async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[]
   for (let i = 0; i < word.length; i++) await page.keyboard.press('Backspace')
 }
 
-test('agent: repeated taps keep the keyboard on the hidden input and keys reach the pty', async ({ page, app }) => {
+test('agent: the prompt field keeps focus through screen taps and its text reaches the pty', async ({ page, app }) => {
   test.skip(!onPath('opencode'), 'opencode is not installed')
   test.setTimeout(90_000)
   const sent = ptySent(page)
   await app.key('agent').tap()
   await expect(app.agent.screen).toBeVisible()
-  await tapThriceKeepsFocus(page, 'agent-tap', sent, 'hxq')
+  const field = page.getByTestId('agent-input')
+  await expect(field).toBeFocused()
+  await expect.poll(() => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('').trim().length), { timeout: 45_000 }).toBeGreaterThan(0)
+  // taps on the screen click inside opencode; they must not take the keyboard away
+  for (let i = 0; i < 3; i++) { await page.getByTestId('agent-tap').tap(); await page.waitForTimeout(300); await expect(field).toBeFocused() }
+  await page.keyboard.type('hxq')
+  await expect(field).toHaveValue('hxq')
+  const screen = () => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('\n'))
+  await expect.poll(async () => sent.join('').includes('hxq') || (await screen()).includes('hxq'), { message: 'hxq reached the pty' }).toBe(true)
+  // edits in the middle become backspaces plus the new tail
+  await field.fill('hxz')
+  await expect.poll(() => sent.join('').includes('\\u007fz') || sent.join('').includes('\x7fz')).toBe(true)
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace')
+  await expect(field).toHaveValue('')
   await app.agent.close.tap()
 })
 

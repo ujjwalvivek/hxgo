@@ -70,7 +70,7 @@
     menu = false
     app.open(s)
     if (s === 'term') focusKeyboard(term.sink)
-    else if (s === 'agent') focusKeyboard(agentTerm.sink)
+    else if (s === 'agent') { if (agentTerm.focusInput) { blurKeyboard(); agentTerm.focusInput() } else focusKeyboard(agentTerm.sink) }
     else blurKeyboard()
   }
 
