@@ -24,6 +24,8 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use crate::gitdiff::{self, LineDiff};
+use crate::lsp;
+use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -76,6 +78,41 @@ pub struct Doc {
     pub diff_dirty: Option<Instant>,
     /// mtime of the file the last time we read or wrote it.
     pub disk_mtime: Option<SystemTime>,
+    /// Language servers this buffer is synced with.
+    pub lsp: Vec<lsp::Attach>,
+    /// Diagnostics from the language servers, in char offsets (mapped through edits).
+    pub diags: Vec<Diag>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Diag {
+    /// Language server that reported it.
+    pub server: String,
+    pub from: usize,
+    pub to: usize,
+    /// 1 error, 2 warning, 3 info, 4 hint (LSP severities).
+    pub sev: u8,
+    pub msg: String,
+}
+
+impl Diag {
+    pub fn sev_str(&self) -> &'static str {
+        match self.sev {
+            1 => "error",
+            2 => "warning",
+            3 => "info",
+            _ => "hint",
+        }
+    }
+}
+
+/// Last completion list, kept so `complete_accept` can apply an item by index.
+pub struct Completion {
+    doc_id: u64,
+    rev: u64,
+    from: usize,
+    cursor: usize,
+    items: Vec<Value>,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -119,6 +156,8 @@ impl Doc {
             diff_base: None,
             diff_dirty: Some(Instant::now() - std::time::Duration::from_secs(10)),
             disk_mtime,
+            lsp: Vec::new(),
+            diags: Vec::new(),
             text,
         };
         // Helix opens with the first char selected (1-wide block).
@@ -183,6 +222,13 @@ impl Doc {
         }
         self.object_sels.clear();
         self.diff_dirty = Some(Instant::now());
+        let changes = tx.changes();
+        let len = self.text.len_chars();
+        self.diags.retain_mut(|d| {
+            d.from = changes.map_pos(d.from, helix_core::Assoc::After).min(len);
+            d.to = changes.map_pos(d.to, helix_core::Assoc::Before).max(d.from).min(len);
+            true
+        });
         self.top = tx.changes().map_pos(self.text_line_to_char_clamped(old, self.top), helix_core::Assoc::Before);
         self.top = self.text.char_to_line(self.top.min(self.text.len_chars()));
     }
@@ -273,6 +319,8 @@ pub struct Editor {
     pub scrolloff: usize,
     /// Set by `scroll`: keep the client's chosen top for this frame.
     keep_top: bool,
+    pub lsp: Option<lsp::Manager>,
+    completion: Option<Completion>,
 }
 
 /// Result of a client message: messages to push in addition to the frame.
@@ -322,6 +370,8 @@ impl Editor {
             next_id: 1,
             scrolloff: 3,
             keep_top: false,
+            lsp: None,
+            completion: None,
         };
         ed.new_scratch();
         ed
@@ -371,7 +421,8 @@ impl Editor {
             }
             let id = self.next_id;
             self.next_id += 1;
-            let doc = Doc::new(id, Some(abs.to_path_buf()), text, &self.loader);
+            let mut doc = Doc::new(id, Some(abs.to_path_buf()), text, &self.loader);
+            self.attach_lsp(&mut doc);
             // Replace an untouched scratch buffer instead of piling them up.
             if self.doc().path.is_none() && !self.doc().is_modified() && self.doc().text.len_chars() <= 1 {
                 self.docs[self.cur] = doc;
@@ -425,6 +476,11 @@ impl Editor {
         drop(f);
         doc.mark_saved();
         doc.invalidate_diff_base();
+        let rev = doc.rev;
+        for a in doc.lsp.iter_mut() {
+            a.sync(&path, &doc.text, rev);
+            a.did_save(&path);
+        }
         Ok(path)
     }
 
@@ -433,7 +489,10 @@ impl Editor {
         if self.doc().is_modified() && !force {
             return Err(format!("{} has unsaved changes (:q! to discard)", self.doc().name()));
         }
-        self.docs.remove(self.cur);
+        let doc = self.docs.remove(self.cur);
+        if let Some(p) = &doc.path {
+            doc.lsp.iter().for_each(|a| a.did_close(p));
+        }
         if self.docs.is_empty() {
             self.new_scratch();
         } else {
@@ -520,6 +579,216 @@ impl Editor {
             .collect()
     }
 
+    // ---------------------------------------------------------------- language servers
+
+    fn attach_lsp(&mut self, doc: &mut Doc) {
+        let (Some(mgr), Some(lang), Some(path)) = (self.lsp.as_mut(), doc.language, doc.path.clone()) else { return };
+        let Ok(rel) = path.strip_prefix(&self.root) else { return };
+        let Some(project) = rel.components().next() else { return };
+        let project = self.root.join(project);
+        doc.lsp = mgr.attach(&self.loader, lang, &path, &project);
+        let rev = doc.rev;
+        for a in doc.lsp.iter_mut() {
+            a.sync(&path, &doc.text, rev);
+        }
+    }
+
+    /// Push pending edits to the servers (called on a timer and before every request).
+    pub fn sync_lsp(&mut self) {
+        for doc in self.docs.iter_mut() {
+            let Some(path) = doc.path.clone() else { continue };
+            let rev = doc.rev;
+            for a in doc.lsp.iter_mut() {
+                a.sync(&path, &doc.text, rev);
+            }
+        }
+    }
+
+    /// Store diagnostics for `path`. Returns true when they belong to the visible buffer.
+    pub fn set_diagnostics(&mut self, server: &str, path: &Path, diags: &[Value]) -> bool {
+        let cur = self.cur;
+        let mut visible = false;
+        for (i, doc) in self.docs.iter_mut().enumerate() {
+            if !doc.path.as_deref().is_some_and(|p| lsp::same_path(p, path)) {
+                continue;
+            }
+            doc.diags.retain(|d| d.server != server);
+            let new: Vec<Diag> = diags
+                .iter()
+                .filter_map(|d| {
+                    let (from, to) = lsp::from_lsp_range(&doc.text, d.get("range")?)?;
+                    let sev = d.get("severity").and_then(Value::as_u64).unwrap_or(1).clamp(1, 4) as u8;
+                    let mut msg = d.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+                    if let Some(src) = d.get("source").and_then(Value::as_str) {
+                        msg = format!("{msg} ({src})");
+                    }
+                    Some(Diag { server: server.to_string(), from, to, sev, msg })
+                })
+                .collect();
+            doc.diags.extend(new);
+            doc.diags.sort_by_key(|d| (d.from, d.sev));
+            visible |= i == cur;
+        }
+        visible
+    }
+
+    /// Server and textDocument/position params for a request at the primary cursor.
+    /// `cap` is the server capability that must be present.
+    pub fn lsp_params(&mut self, cap: &str) -> Result<(Arc<lsp::Server>, Value), String> {
+        self.sync_lsp();
+        let doc = self.doc();
+        let Some(path) = doc.path.as_deref() else { return Err("scratch buffer has no language server".into()) };
+        let Some(a) = doc.lsp.iter().find(|a| a.server.has(cap)) else {
+            return Err(match (doc.lsp.first(), doc.language) {
+                (Some(a), _) if !a.server.ready() => format!("{} is still starting", a.server.name),
+                (Some(a), _) => format!("{} can't do that", a.server.name),
+                (None, Some(l)) => format!("no language server installed for {}", self.loader.language(l).config().language_id),
+                (None, None) => "no language server for this file".into(),
+            });
+        };
+        let pos = doc.sel.primary().cursor(doc.text.slice(..));
+        let params = json!({"textDocument": {"uri": lsp::uri_of(path)}, "position": lsp::to_lsp_pos(&doc.text, pos)});
+        Ok((a.server.clone(), params))
+    }
+
+    /// Apply a go-to-definition response: open the file (inside the projects root) and select
+    /// the symbol.
+    pub fn apply_definition(&mut self, resp: &Value) -> Result<(), String> {
+        let (path, range) = lsp::first_location(resp).ok_or("no definition found")?;
+        if !path.starts_with(&self.root) {
+            let line = range.pointer("/start/line").and_then(Value::as_u64).unwrap_or(0) + 1;
+            return Err(format!("defined in {}:{line} (outside the projects folder)", path.display()));
+        }
+        self.open(&path, None)?;
+        let doc = self.doc_mut();
+        if let Some((from, to)) = lsp::from_lsp_range(&doc.text, &range) {
+            let sel = if to > from { Selection::single(from, to) } else { Selection::single(from, next_grapheme_boundary(doc.text.slice(..), from)) };
+            doc.set_selection(sel);
+        }
+        self.doc_mut().object_sels.clear();
+        self.ensure_cursor_in_view();
+        Ok(())
+    }
+
+    /// Word prefix before the primary cursor: (start, cursor) in chars.
+    fn completion_prefix(&self) -> (usize, usize) {
+        let doc = self.doc();
+        let text = doc.text.slice(..);
+        let cursor = doc.sel.primary().cursor(text);
+        let mut start = cursor;
+        while start > 0 {
+            let c = text.char(start - 1);
+            if c.is_alphanumeric() || c == '_' || c == '$' {
+                start -= 1;
+            } else {
+                break;
+            }
+        }
+        (start, cursor)
+    }
+
+    /// Filter, sort and keep a completion response; returns the `completion` message.
+    pub fn take_completion(&mut self, resp: &Value) -> Value {
+        let items = match resp {
+            Value::Array(a) => a.clone(),
+            Value::Object(o) => o.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let (from, cursor) = self.completion_prefix();
+        let doc = self.doc();
+        let prefix: String = doc.text.slice(from..cursor).to_string().to_lowercase();
+        let label = |i: &Value| i.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+        let filter_text = |i: &Value| i.get("filterText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label(i));
+        let mut items: Vec<Value> = items.into_iter().filter(|i| filter_text(i).to_lowercase().contains(&prefix)).collect();
+        items.sort_by_key(|i| {
+            let f = filter_text(i).to_lowercase();
+            let sort = i.get("sortText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label(i));
+            (!f.starts_with(&prefix), sort)
+        });
+        items.truncate(50);
+        let text = doc.text.slice(..);
+        let line = text.char_to_line(cursor);
+        let col = |p: usize| -> usize { text.slice(text.line_to_char(line)..p).chars().map(char::len_utf16).sum() };
+        let wire: Vec<Value> = items
+            .iter()
+            .map(|i| json!({"label": label(i), "detail": i.get("detail"), "kind": completion_kind(i.get("kind").and_then(Value::as_u64))}))
+            .collect();
+        let msg = json!({"t": "completion", "l": line, "from": col(from), "to": col(cursor), "items": wire});
+        self.completion = Some(Completion { doc_id: doc.id, rev: doc.rev, from, cursor, items });
+        msg
+    }
+
+    /// Insert completion item `index` from the last `completion` reply.
+    pub fn accept_completion(&mut self, index: usize) -> Result<(), String> {
+        let c = self.completion.take().ok_or("no completion to accept")?;
+        if c.doc_id != self.doc().id || c.rev != self.doc().rev {
+            return Err("completion is out of date".into());
+        }
+        let item = c.items.get(index).ok_or("no such completion item")?.clone();
+        let snippet = item.get("insertTextFormat").and_then(Value::as_u64) == Some(2);
+        let clean = |s: &str| if snippet { lsp::strip_snippet(s) } else { s.to_string() };
+        let loader = self.loader.clone();
+        let doc = self.doc_mut();
+        let mut changes: Vec<(usize, usize, Option<Tendril>)> = Vec::new();
+        let edit = item.get("textEdit");
+        match edit {
+            Some(e) => {
+                let range = e.get("range").or_else(|| e.get("insert")).ok_or("bad completion edit")?;
+                let (a, b) = lsp::from_lsp_range(&doc.text, range).ok_or("bad completion range")?;
+                // The server's range ends where the request was made; extend over chars typed since.
+                let b = b.max(c.cursor);
+                let new = clean(e.get("newText").and_then(Value::as_str).unwrap_or(""));
+                changes.push((a, b, Some(new.as_str().into())));
+            }
+            None => {
+                let t = item.get("insertText").or_else(|| item.get("label")).and_then(Value::as_str).unwrap_or("");
+                changes.push((c.from, c.cursor, Some(clean(t).as_str().into())));
+            }
+        }
+        for e in item.get("additionalTextEdits").and_then(Value::as_array).into_iter().flatten() {
+            if let (Some(r), Some(t)) = (e.get("range"), e.get("newText").and_then(Value::as_str)) {
+                if let Some((a, b)) = lsp::from_lsp_range(&doc.text, r) {
+                    changes.push((a, b, Some(t.into())));
+                }
+            }
+        }
+        changes.sort_by_key(|c| c.0);
+        // Drop overlapping edits (keep the main one).
+        let mut kept: Vec<(usize, usize, Option<Tendril>)> = Vec::new();
+        for ch in changes {
+            if kept.last().is_none_or(|l| ch.0 >= l.1) {
+                kept.push(ch);
+            }
+        }
+        let main_end = {
+            let main = edit
+                .and_then(|e| e.get("range").or_else(|| e.get("insert")))
+                .and_then(|r| lsp::from_lsp_range(&doc.text, r))
+                .map(|(a, _)| a)
+                .unwrap_or(c.from);
+            main
+        };
+        let tx = Transaction::change(&doc.text, kept.into_iter());
+        // Cursor goes to the end of the inserted main text.
+        let new_pos = {
+            let inserted = tx.changes().map_pos(main_end, helix_core::Assoc::Before);
+            let mut end = inserted;
+            let mut probe = tx.changes().map_pos(c.cursor, helix_core::Assoc::After);
+            if probe < end {
+                probe = end;
+            }
+            end = probe;
+            end
+        };
+        doc.apply(&tx, &loader);
+        doc.set_selection(Selection::point(new_pos));
+        if self.mode == Mode::Normal {
+            self.doc_mut().commit();
+        }
+        self.ensure_cursor_in_view();
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- session restore
 
     pub fn registers(&self) -> (Vec<String>, Option<String>) {
@@ -538,6 +807,7 @@ impl Editor {
         self.next_id += 1;
         let loader = self.loader.clone();
         let mut doc = Doc::new(id, path, disk, &loader);
+        self.attach_lsp(&mut doc);
         if let Some(t) = text {
             if doc.text != t {
                 let tx = helix_core::diff::compare_ropes(&doc.text, &t);
@@ -1569,5 +1839,20 @@ fn try_restore_indent(doc: &mut Doc, loader: &Loader) {
             let tx = Transaction::change(&doc.text, [(start, pos, None)].into_iter());
             doc.apply(&tx, loader);
         }
+    }
+}
+
+fn completion_kind(k: Option<u64>) -> &'static str {
+    match k {
+        Some(2) | Some(3) | Some(4) => "function",
+        Some(5) | Some(10) => "property",
+        Some(6) => "variable",
+        Some(7) | Some(8) | Some(22) | Some(25) => "type",
+        Some(9) => "namespace",
+        Some(13) | Some(20) | Some(21) => "constant",
+        Some(14) => "keyword",
+        Some(15) => "snippet",
+        Some(17) => "file",
+        _ => "text",
     }
 }

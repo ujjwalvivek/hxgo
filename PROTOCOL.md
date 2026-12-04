@@ -62,6 +62,8 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
 | `{"t":"switch","id":N}` | switch to an open buffer by `doc.id` (quick switcher; works for scratch buffers). |
+| `{"t":"complete"}` | ask the language server for completions at the primary cursor (reply `completion`). |
+| `{"t":"complete_accept","index":I,"seq":N}` | insert item `I` of the last `completion` reply (replaces the typed prefix `from..to`). `seq` counts like `input`. |
 
 `seq` is a per-client counter on `input`/`key` that keeps rising across reconnects (and page reloads: keep it in localStorage). The server remembers the last
 seq applied **per client id**, silently skips any `input`/`key` with `seq <=` that, and every frame a connection
@@ -94,7 +96,9 @@ Edit:
 `undo` (u) `redo` (U) `insert_mode` (i) `append_mode` (a) `insert_at_line_start` (I) `insert_at_line_end` (A)
 `open_below` (o) `open_above` (O) `normal_mode` (Esc) `indent` (>) `unindent` (<) `toggle_comments` (ctrl-c)
 `search_next` (n) `search_prev` (N) `search_selection` (*)
-`goto_definition` (gd) — no LSP yet: reply with a `msg` "goto definition needs LSP (later)".
+`goto_definition` (gd): jumps to the definition via the language server (opens the file if needed; multiple results → first one).
+`hover`: reply `hover` with the language server's docs for the symbol under the cursor.
+Both answer with a `msg` info when no server covers the file ("no language server installed for rust", "scratch buffer has no language server"…).
 
 Unknown names → `{"t":"msg","level":"warn","text":"unknown command X"}`.
 
@@ -137,7 +141,11 @@ Errors come back as `msg` with level `error`.
   `comment.*`→comment, `punctuation.*`→punctuation, `operator`→operator, `attribute`→attribute, `tag`→tag,
   `namespace`→namespace, `label`→label, `special`→special; others dropped).
 - `diff`: `add` | `mod` | `del` (deleted lines above this one) vs git `HEAD`, or null. Recomputed (debounced) on edit/save.
-- `diag`: worst severity on that line or null. (LSP is later; until then always null and `diags` empty.)
+- `diag`: worst severity on that line (`error` | `warning` | `info` | `hint`) or null.
+- `diags`: diagnostics that start on a `lines` row, `{l, from, to, sev, msg}` (UTF-16 cols on line `l`; `to` is on the
+  same line, clipped to its end for multi-line ranges). Positions follow edits until the server sends fresh ones.
+- `status.diag`: message of the diagnostic under the primary cursor, else the worst on the cursor line, else `""`.
+- `status.diags`: `{e, w}` error and warning counts for the whole document.
 - `sels`: per-line highlighted ranges for **every** selection, clipped to the viewport; `to` exclusive. A selection that
   covers a whole line including its newline gets `to = text.length + 1` so the client can paint the EOL cell.
 - `cursors`: the head of each selection (Helix: cursor is the char under the head, block cursor in normal mode, bar in insert).
@@ -153,9 +161,34 @@ Errors come back as `msg` with level `error`.
 by `pwsh -File server/grammars.ps1`, from the same helide-rs commit as helix-core. Without them files still open, just
 uncoloured, and `expand_selection` / tree-sitter text objects reply with a `msg`.
 
+**completion** `{"t":"completion","l":5,"from":8,"to":11,"items":[{"label":"to_owned","detail":"fn(&self) -> T","kind":"function"}]}`
+answers `complete` (pushed to every connection). `from..to` on line `l` is the typed prefix the item will replace.
+Items are filtered by that prefix and sorted (prefix matches first), at most 50. `kind` is one of
+`function` `property` `variable` `type` `namespace` `constant` `keyword` `snippet` `file` `text` or null.
+The list is tied to the document revision: after any edit `complete_accept` answers `msg` warn "completion is out of
+date", so the client re-sends `complete` after each keystroke while its popup is open. Snippet placeholders are stripped.
+
+**hover** `{"t":"hover","text":"```rust\nfn main()\n```\n\ndocs…"}` (markdown) answers `cmd hover`.
+
 **buffers** `{"t":"buffers","items":[{"id":3,"path":"…","name":"main.rs","project":"notes-cli","modified":false,"current":true}]}`
 (`path` is `""` and `project` null for a scratch buffer). The same list, without `"t"`, is at **`GET /api/buffers`** for the
 quick switcher; switch with `{"t":"switch","id":N}` on `/ws/edit`.
+
+**Language servers.** The editor starts language servers itself (stdio, one per project root and server) when a file
+of that language opens, and syncs the full text every 250 ms after edits. A server that is not installed is skipped
+quietly; the file still opens with highlighting. Covered: Rust, TypeScript/JavaScript (+ TSX/JSX), HTML, CSS/SCSS,
+JSON, Python, Zig. Install whichever you want (any one per language is enough):
+
+| language | server | install (Windows, pwsh) |
+|---|---|---|
+| Rust | rust-analyzer | `rustup component add rust-analyzer` |
+| TS / JS | TypeScript 7 (`tsc --lsp`) or typescript-language-server | `npm i -g typescript` (7.x has the built-in server) — or `npm i -g typescript-language-server typescript@5` |
+| HTML, CSS, JSON | vscode-langservers-extracted | `npm i -g vscode-langservers-extracted` |
+| Python | pyright (preferred), basedpyright, pylsp, ruff | `npm i -g pyright` (ruff, if installed, adds lint diagnostics) |
+| Zig | zls | `winget install zigtools.zls` (needs a matching `zig` on PATH) |
+
+Restart hxgo after installing a server. Roots: the topmost folder under the project with a root marker
+(`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig`…), else the project folder.
 
 **reloaded** — not a separate msg: when a file changes on disk (opencode edited it) and the buffer is unmodified,
 the server reloads it and pushes a frame plus `msg` "reloaded main.rs". If the buffer is modified it sends a `msg` warn

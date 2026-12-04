@@ -172,7 +172,15 @@ pub fn render(ed: &Editor, ack: u64) -> Value {
             j += 1;
         }
         let diff = doc.diff.get(n).copied().flatten().map(|d| d.as_str());
-        lines.push(json!({"n": n, "text": line_text, "hl": spans, "diff": diff, "diag": null}));
+        // Worst severity among diagnostics touching this line.
+        let next = text.line_to_char((n + 1).min(text.len_lines()));
+        let diag = doc
+            .diags
+            .iter()
+            .filter(|d| d.from < next.max(ls + 1) && d.to.max(d.from + 1) > ls)
+            .min_by_key(|d| d.sev)
+            .map(|d| d.sev_str());
+        lines.push(json!({"n": n, "text": line_text, "hl": spans, "diff": diff, "diag": diag}));
     }
 
     let mut sels = Vec::new();
@@ -202,7 +210,31 @@ pub fn render(ed: &Editor, ack: u64) -> Value {
         }
     }
 
+    // Diagnostics in the viewport, one entry per diagnostic on its first line (multi-line ones
+    // run to the end of that line).
+    let mut diags = Vec::new();
+    for d in &doc.diags {
+        let l = text.char_to_line(d.from.min(text.len_chars()));
+        if l < top || l >= bottom {
+            continue;
+        }
+        let le = line_end_char_index(&text, l);
+        let to = if text.char_to_line(d.to.min(text.len_chars())) == l { d.to.min(le) } else { le };
+        diags.push(json!({"l": l, "from": col16(text, l, d.from.min(le)), "to": col16(text, l, to.max(d.from).min(le)),
+                          "sev": d.sev_str(), "msg": d.msg}));
+    }
+    let count = |sev: u8| doc.diags.iter().filter(|d| d.sev == sev).count();
     let pc = doc.sel.primary().cursor(text);
+    // Message of the diagnostic under the cursor, else the worst one on the cursor line.
+    let pl0 = text.char_to_line(pc);
+    let under = doc
+        .diags
+        .iter()
+        .filter(|d| d.from <= pc && pc <= d.to)
+        .min_by_key(|d| d.sev)
+        .or_else(|| doc.diags.iter().filter(|d| text.char_to_line(d.from.min(text.len_chars())) == pl0).min_by_key(|d| d.sev))
+        .map(|d| d.msg.as_str())
+        .unwrap_or("");
     let pl = text.char_to_line(pc);
     let pos = format!("{}:{}", pl + 1, col16(text, pl, pc) + 1);
     let (path, project) = match &doc.path {
@@ -226,7 +258,7 @@ pub fn render(ed: &Editor, ack: u64) -> Value {
         "cursors": cursors,
         "status": {"pos": pos, "sel": node_name(ed), "sels": doc.sel.len(),
                    "msg": ed.msg.as_ref().map(|m| m.1.as_str()).unwrap_or(""),
-                   "diags": {"e": 0, "w": 0}},
-        "diags": [],
+                   "diag": under, "diags": {"e": count(1), "w": count(2)}},
+        "diags": diags,
     })
 }

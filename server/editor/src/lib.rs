@@ -3,6 +3,7 @@ pub mod engine;
 pub mod frame;
 pub mod gitdiff;
 pub mod lang;
+pub mod lsp;
 pub mod session;
 
 use axum::{
@@ -43,6 +44,8 @@ pub struct Shared {
     tx: broadcast::Sender<Push>,
     /// Last session JSON written to disk (skip identical writes).
     last_saved: Mutex<String>,
+    /// Language server events, taken by the background task.
+    lsp_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<lsp::Event>>>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +62,10 @@ enum In {
     Search { pattern: String, #[serde(default)] backwards: bool },
     Command { line: String },
     Switch { id: u64 },
+    /// Ask the language server for completions at the cursor (reply `completion`).
+    Complete,
+    /// Insert item `index` of the last `completion` reply.
+    CompleteAccept { index: usize, seq: Option<u64> },
     Buffers,
 }
 
@@ -75,6 +82,10 @@ fn shared(ctx: Ctx) -> Arc<Shared> {
     let loader = lang::init(&ctx.cfg.runtime);
     let (tx, _) = broadcast::channel(64);
     let mut ed = Editor::new(loader, ctx.cfg.root.clone());
+    let (lsp_tx, lsp_rx) = tokio::sync::mpsc::unbounded_channel();
+    if tokio::runtime::Handle::try_current().is_ok() {
+        ed.lsp = Some(lsp::Manager::new(lsp_tx));
+    }
     let mut last_saved = String::new();
     let mut restored_acks = HashMap::new();
     if let Some(s) = session::Session::load(&ctx.cfg.root) {
@@ -93,6 +104,7 @@ fn shared(ctx: Ctx) -> Arc<Shared> {
         ed: Mutex::new(ed),
         acks: Mutex::new(restored_acks),
         tx,
+        lsp_rx: Mutex::new(Some(lsp_rx)),
         ctx,
     })
 }
@@ -106,6 +118,7 @@ fn spawn_background(sh: Arc<Shared>) {
         loop {
             tick.tick().await;
             n += 1;
+            s.ed.lock().sync_lsp();
             if n % 4 == 0 {
                 persist(&s);
             }
@@ -126,6 +139,22 @@ fn spawn_background(sh: Arc<Shared>) {
             }
         }
     });
+    if let Some(mut lrx) = sh.lsp_rx.lock().take() {
+        let s = sh.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = lrx.recv().await {
+                match ev {
+                    lsp::Event::Ready => s.ed.lock().sync_lsp(),
+                    lsp::Event::Diagnostics { server, path, diags } => {
+                        if s.ed.lock().set_diagnostics(&server, &path, &diags) {
+                            let _ = s.tx.send(Push::Frame);
+                        }
+                    }
+                    lsp::Event::Exited { name } => tracing::warn!("language server {name} exited"),
+                }
+            }
+        });
+    }
     let mut rx = sh.ctx.bus.subscribe();
     tokio::spawn(async move {
         loop {
@@ -251,7 +280,7 @@ fn resolve(ctx: &Ctx, p: &str, write: bool) -> Result<PathBuf, String> {
 
 /// Handle one client message. Returns a reply for this connection only (hello frame, buffers
 /// list, parse errors); everything else is broadcast so every connected client stays in sync.
-pub fn handle(sh: &Shared, client: &mut String, text: &str) -> Option<String> {
+pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<String> {
     let msg: In = match serde_json::from_str(text) {
         Ok(m) => m,
         Err(e) => return Some(json!({"t":"msg","level":"error","text":format!("bad message: {e}")}).to_string()),
@@ -301,6 +330,73 @@ pub fn handle(sh: &Shared, client: &mut String, text: &str) -> Option<String> {
             }
             Err(e) => out.msgs.push((Level::Error, e)),
         },
+        In::Cmd { name, .. } if name == "goto_definition" || name == "hover" => {
+            let (cap, method) = if name == "hover" {
+                ("hoverProvider", "textDocument/hover")
+            } else {
+                ("definitionProvider", "textDocument/definition")
+            };
+            let req = sh.ed.lock().lsp_params(cap);
+            match req {
+                Err(e) => out.msgs.push((Level::Info, e)),
+                Ok((server, params)) => {
+                    let s = sh.clone();
+                    let method = method.to_string();
+                    tokio::spawn(async move {
+                        let r = server.request(&method, params).await;
+                        let mut o = Outcome { frame: true, ..Default::default() };
+                        match (method.as_str(), r) {
+                            (_, Err(e)) => o.msgs.push((Level::Warn, e)),
+                            ("textDocument/hover", Ok(v)) => {
+                                let text = lsp::hover_text(&v);
+                                if text.is_empty() {
+                                    o.msgs.push((Level::Info, "no hover info here".into()));
+                                } else {
+                                    let m = json!({"t": "hover", "text": text}).to_string();
+                                    let _ = s.tx.send(Push::Json(Arc::new(m)));
+                                    o.frame = false;
+                                }
+                            }
+                            (_, Ok(v)) => {
+                                if let Err(e) = s.ed.lock().apply_definition(&v) {
+                                    o.msgs.push((Level::Info, e));
+                                }
+                            }
+                        }
+                        publish(&s, o);
+                    });
+                    out.frame = false;
+                }
+            }
+        }
+        In::Complete => {
+            let req = sh.ed.lock().lsp_params("completionProvider");
+            match req {
+                Err(e) => out.msgs.push((Level::Info, e)),
+                Ok((server, mut params)) => {
+                    params["context"] = json!({"triggerKind": 1});
+                    let s = sh.clone();
+                    tokio::spawn(async move {
+                        match server.request("textDocument/completion", params).await {
+                            Ok(v) => {
+                                let m = s.ed.lock().take_completion(&v).to_string();
+                                let _ = s.tx.send(Push::Json(Arc::new(m)));
+                            }
+                            Err(e) => publish(&s, Outcome { msgs: vec![(Level::Warn, e)], ..Default::default() }),
+                        }
+                    });
+                    out.frame = false;
+                }
+            }
+        }
+        In::CompleteAccept { index, seq } => {
+            let mut ed = sh.ed.lock();
+            if fresh(client, seq) {
+                if let Err(e) = ed.accept_completion(index) {
+                    out.msgs.push((Level::Warn, e));
+                }
+            }
+        }
         In::Cmd { name, count } => {
             if let Err(e) = sh.ed.lock().cmd(&name, count.unwrap_or(1)) {
                 let level = if e.starts_with("unknown command") || e == "no matches" { Level::Warn } else { Level::Error };
