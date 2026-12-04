@@ -1,0 +1,18 @@
+/* hxgo palette, sampled from monitor0_2560x1440_new_cat_rose.png. Square corners everywhere. */
+:root {
+  --hx-night:   #1D0912; /* deepest shadow, terminal bg */
+  --hx-bg:      #2A0E1A; /* app background, theme-color, splash */
+  --hx-surface: #391423; /* raised surfaces, keys */
+  --hx-panel:   #471B2C; /* status bar, cursor line, sheets */
+  --hx-border:  #582337;
+  --hx-plum:    #72314A; /* selection bg */
+  --hx-accent-dk:#843D57;/* primary buttons */
+  --hx-rose:    #964A65;
+  --hx-muted:   #BE728C; /* secondary text, comments */
+  --hx-accent:  #D392A7; /* cursor, mode pill, links */
+  --hx-fg:      #F1D1D9; /* main text (petal) */
+  --hx-add:     #9CC4A8; /* diff add, success */
+  --hx-del:     #D392A7; /* diff delete */
+  --hx-radius:  0;
+  --hx-font: 'JetBrains Mono', ui-monospace, monospace;
+}
