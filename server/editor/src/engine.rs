@@ -380,6 +380,10 @@ impl Editor {
                 self.cur = self.docs.len() - 1;
             }
         }
+        // Compute gutter marks now so the first frame isn't blank (one `git show`, cheap).
+        if self.doc().diff_dirty.is_some() && self.doc().diff.is_empty() {
+            self.doc_mut().refresh_diff();
+        }
         if let Some(line) = line {
             self.goto_line(line);
         }

@@ -252,7 +252,11 @@ fn gutter_diff_against_head() {
     git(&["init", "-q"]);
     git(&["add", "."]);
     git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
-    f.ed.doc_mut().invalidate_diff_base();
+    // reopening after the commit computes marks synchronously: nothing changed yet
+    let p = f.root.join("proj/a.txt");
+    f.ed.command("q", &|_, _| Err("no".into()));
+    f.ed.open(&p, None).unwrap();
+    assert!(f.ed.doc().diff.iter().all(|d| d.is_none()) && !f.ed.doc().diff.is_empty());
     run(&mut f.ed, &["move_line_down", "insert_mode"]);
     f.ed.input("X");
     run(&mut f.ed, &["normal_mode"]);
