@@ -24,8 +24,14 @@ export function tick() {
   if (!hapticsOn) return
   if (navigator.vibrate) { try { navigator.vibrate(8) } catch {} return }
   const active = document.activeElement
-  ensure().click()
-  if (active && active !== document.activeElement && typeof active.focus === 'function') active.focus({ preventScroll: true })
+  const l = ensure()
+  l.click()
+  // the click focuses the switch: hand focus back, or drop it so no input is left focused
+  const sw = l.firstChild
+  if (document.activeElement === sw) {
+    if (active && active !== sw && active !== document.body && typeof active.focus === 'function') active.focus({ preventScroll: true })
+    else sw.blur()
+  }
 }
 
 /** one listener for the whole app: any key, tab or pad button ticks */
