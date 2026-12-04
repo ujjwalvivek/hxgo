@@ -4,6 +4,7 @@ mod events;
 mod files;
 mod git;
 mod pty;
+mod state;
 pub mod util;
 
 use axum::Router;
@@ -20,6 +21,7 @@ pub use util::guard;
 pub struct S {
     pub ctx: Ctx,
     shells: Arc<pty::Shells>,
+    ui: Arc<state::UiState>,
     /// project -> its file list (wire paths), dropped when the watcher reports a change there.
     files: Arc<Mutex<HashMap<String, Arc<Vec<String>>>>>,
 }
@@ -27,8 +29,13 @@ pub struct S {
 /// Build the services router and start the watcher. Mount it in main.rs and put
 /// [`guard`] on the whole app.
 pub fn router(ctx: Ctx) -> Router {
+    let data = util::data_dir(&ctx);
+    tracing::info!(data = %data.display(), "hxgo state folder");
+    let shells = Arc::new(pty::Shells::new(ctx.clone(), &data));
+    shells.restore_and_persist();
     let s = S {
-        shells: Arc::new(pty::Shells::new(ctx.clone())),
+        shells,
+        ui: Arc::new(state::UiState::load(&data)),
         files: Default::default(),
         ctx: ctx.clone(),
     };
@@ -39,6 +46,7 @@ pub fn router(ctx: Ctx) -> Router {
         .merge(git::routes())
         .merge(pty::routes())
         .merge(events::routes())
+        .merge(state::routes())
         // Unknown /api routes answer JSON 404 instead of falling through to the SPA.
         .route("/api/{*rest}", axum::routing::any(|| async { util::not_found("no such api route") }))
         .with_state(s)
@@ -53,6 +61,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("hxgo-lib-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         let cfg = hxgo_common::Config { root: base.clone(), runtime: base.join("rt"), web: base.clone(), dev: true, opencode_port: 1 };
+        std::env::set_var("HXGO_DATA", base.join("data")); // never touch the real saved terminals
         let app = super::router(hxgo_common::Ctx::new(cfg));
         let r = app.oneshot(Request::get("/api/nope/x").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(r.status(), 404);

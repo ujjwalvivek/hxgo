@@ -16,9 +16,9 @@ use axum::{
     Json, Router,
 };
 use axum::body::Bytes;
-use hxgo_common::Ctx;
+use hxgo_common::{inside_root, Ctx};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
@@ -32,7 +32,7 @@ use std::{
 use tokio::sync::broadcast;
 
 /// Output kept per shell for replay on reattach.
-const REPLAY: usize = 256 * 1024;
+const REPLAY: usize = 1024 * 1024;
 const MAX_SHELLS: usize = 12;
 const PROFILE: &str = include_str!("pwsh-marks.ps1");
 
@@ -67,16 +67,32 @@ pub struct Shell {
     /// Replay buffer and broadcast are updated under this one lock so attach never misses or repeats.
     buf: Mutex<VecDeque<u8>>,
     tx: broadcast::Sender<Out>,
+    /// Last directory the shell reported (OSC 7), so a restart reopens it there.
+    cwd: Mutex<PathBuf>,
+    /// Output arrived since the scrollback was last saved to disk.
+    dirty: AtomicBool,
+}
+
+/// What's saved so terminals come back after hxgo restarts (`<data>/terminals.json`).
+#[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]
+struct Saved {
+    id: String,
+    kind: String,
+    project: Option<String>,
+    cwd: PathBuf,
 }
 
 pub struct Shells {
     ctx: Ctx,
     map: Mutex<HashMap<String, Arc<Shell>>>,
     profile: PathBuf,
+    /// `<data>/terminals`: terminals.json plus one `<id>.log` scrollback file per terminal.
+    dir: PathBuf,
+    last_saved: Mutex<Vec<Saved>>,
 }
 
 impl Shells {
-    pub fn new(ctx: Ctx) -> Self {
+    pub fn new(ctx: Ctx, data: &std::path::Path) -> Self {
         // Under the runtime dir (review: not %TEMP%), falling back to temp if that's read-only.
         let mut profile = ctx.cfg.runtime.join("hxgo-profile.ps1");
         if std::fs::create_dir_all(&ctx.cfg.runtime).and_then(|_| std::fs::write(&profile, PROFILE)).is_err() {
@@ -85,7 +101,82 @@ impl Shells {
                 tracing::error!("cannot write pwsh profile: {e}");
             }
         }
-        Shells { ctx, map: Mutex::new(HashMap::new()), profile }
+        let dir = data.join("terminals");
+        let _ = std::fs::create_dir_all(&dir);
+        Shells { ctx, map: Mutex::new(HashMap::new()), profile, dir, last_saved: Mutex::new(Vec::new()) }
+    }
+
+    /// Bring back the terminals that were open when hxgo last stopped: same id, kind and folder,
+    /// with their old scrollback shown above a "restarted" line. Then keep saving every 2 s.
+    pub fn restore_and_persist(self: &Arc<Self>) {
+        let list: Vec<Saved> = std::fs::read(self.dir.join("terminals.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        for t in list {
+            if !valid_id(&t.id) {
+                continue;
+            }
+            let kind = if t.kind == "opencode" { Kind::Opencode } else { Kind::Pwsh };
+            let cwd = (t.cwd.is_dir() && inside_root(&self.ctx.cfg.root, &t.cwd)).then_some(t.cwd.clone());
+            let mut old = std::fs::read(self.dir.join(format!("{}.log", t.id))).unwrap_or_default();
+            if !old.is_empty() {
+                old.extend_from_slice(b"\x1b[0m\r\n\x1b[2m--- hxgo restarted ---\x1b[0m\r\n");
+            }
+            match self.spawn(&t.id, t.project.clone(), kind, cwd, old) {
+                Ok(sh) => {
+                    self.map.lock().unwrap().insert(t.id.clone(), sh);
+                }
+                Err(e) => tracing::warn!(id = %t.id, "could not restore terminal: {e:#}"),
+            }
+        }
+        let me = self.clone();
+        let _ = std::thread::Builder::new().name("pty-persist".into()).spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            me.persist();
+        });
+    }
+
+    /// Save dirty scrollback and the list of live terminals; forget terminals whose process ended.
+    fn persist(&self) {
+        let shells: Vec<Arc<Shell>> = {
+            let mut map = self.map.lock().unwrap();
+            let dead: Vec<String> = map.iter().filter(|(_, s)| !s.alive.load(Ordering::SeqCst)).map(|(k, _)| k.clone()).collect();
+            for id in dead {
+                map.remove(&id);
+                let _ = std::fs::remove_file(self.dir.join(format!("{id}.log")));
+            }
+            map.values().cloned().collect()
+        };
+        for sh in &shells {
+            if sh.dirty.swap(false, Ordering::SeqCst) {
+                let (data, _) = sh.attach();
+                let _ = write_atomic(&self.dir.join(format!("{}.log", sh.id)), &data);
+            }
+        }
+        let mut list: Vec<Saved> = shells
+            .iter()
+            .map(|s| Saved {
+                id: s.id.clone(),
+                kind: if s.kind == Kind::Opencode { "opencode".into() } else { "pwsh".into() },
+                project: s.project.clone(),
+                cwd: s.cwd.lock().unwrap().clone(),
+            })
+            .collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut last = self.last_saved.lock().unwrap();
+        if *last != list {
+            if let Ok(b) = serde_json::to_vec_pretty(&list) {
+                if write_atomic(&self.dir.join("terminals.json"), &b).is_ok() {
+                    *last = list;
+                }
+            }
+        }
+    }
+
+    fn forget(&self, id: &str) {
+        self.map.lock().unwrap().remove(id);
+        let _ = std::fs::remove_file(self.dir.join(format!("{id}.log")));
     }
 
     fn get_or_spawn(&self, id: &str, project: Option<String>, kind: Kind) -> anyhow::Result<Arc<Shell>> {
@@ -100,17 +191,19 @@ impl Shells {
         if map.len() >= MAX_SHELLS {
             anyhow::bail!("too many shells ({MAX_SHELLS}); close one first");
         }
-        let sh = self.spawn(id, project, kind)?;
+        let sh = self.spawn(id, project, kind, None, Vec::new())?;
         map.insert(id.to_string(), sh.clone());
         Ok(sh)
     }
 
-    fn spawn(&self, id: &str, project: Option<String>, kind: Kind) -> anyhow::Result<Arc<Shell>> {
+    fn spawn(&self, id: &str, project: Option<String>, kind: Kind, cwd_at: Option<PathBuf>, preload: Vec<u8>) -> anyhow::Result<Arc<Shell>> {
         let (project, cwd) = match kind {
             // opencode always works in the projects root; the user names subfolders in the prompt.
             Kind::Opencode => (None, self.ctx.cfg.root.clone()),
             Kind::Pwsh => {
-                let cwd = project.as_deref().and_then(|p| self.ctx.project_dir(p)).unwrap_or_else(|| self.ctx.cfg.root.clone());
+                let cwd = cwd_at
+                    .or_else(|| project.as_deref().and_then(|p| self.ctx.project_dir(p)))
+                    .unwrap_or_else(|| self.ctx.cfg.root.clone());
                 (project, cwd)
             }
         };
@@ -162,8 +255,10 @@ impl Shells {
             writer: Mutex::new(writer),
             master: Mutex::new(pty.master),
             killer: Mutex::new(killer),
-            buf: Mutex::new(VecDeque::with_capacity(REPLAY)),
+            buf: Mutex::new(VecDeque::from(preload)),
             tx,
+            cwd: Mutex::new(cwd.clone()),
+            dirty: AtomicBool::new(true),
         });
 
         let r = sh.clone();
@@ -200,6 +295,11 @@ impl Shell {
             }
         }
         let _ = self.tx.send(Out::Data(Bytes::copy_from_slice(data)));
+        drop(buf);
+        self.dirty.store(true, Ordering::SeqCst);
+        if let Some(dir) = osc7_dir(data) {
+            *self.cwd.lock().unwrap() = dir;
+        }
     }
 
     fn finish(&self) {
@@ -231,6 +331,43 @@ impl Shell {
         let _ = self.killer.lock().unwrap().kill();
         self.finish();
     }
+}
+
+/// The last `ESC ] 7 ; file://host/path` (current directory) in a chunk, if it names a folder.
+fn osc7_dir(data: &[u8]) -> Option<PathBuf> {
+    const MARK: &[u8] = b"\x1b]7;file://";
+    let start = data.windows(MARK.len()).rposition(|w| w == MARK)? + MARK.len();
+    let rest = &data[start..];
+    let end = rest.iter().position(|&b| b == 0x1b || b == 0x07)?;
+    let url = std::str::from_utf8(&rest[..end]).ok()?;
+    let path = &url[url.find('/')?..]; // skip the host part
+    let mut bytes = Vec::new();
+    let pb = path.as_bytes();
+    let mut i = 0;
+    while i < pb.len() {
+        if pb[i] == b'%' && i + 2 < pb.len() {
+            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&pb[i + 1..i + 3]).ok()?, 16) {
+                bytes.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(pb[i]);
+        i += 1;
+    }
+    let mut p = String::from_utf8(bytes).ok()?;
+    // file:///C:/x -> C:/x on Windows
+    if p.len() > 2 && p.as_bytes()[0] == b'/' && p.as_bytes()[2] == b':' {
+        p.remove(0);
+    }
+    let p = PathBuf::from(p);
+    p.is_dir().then_some(p)
+}
+
+fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// HXGO_OPENCODE, else `opencode` on PATH (with Windows extensions), else ~/.bun/bin or ~/.opencode/bin.
@@ -375,10 +512,11 @@ struct KillB {
 }
 
 async fn kill(State(s): State<S>, Json(b): Json<KillB>) -> ApiResult<Json<Value>> {
-    let sh = s.shells.map.lock().unwrap().remove(&b.id);
+    let sh = s.shells.map.lock().unwrap().get(&b.id).cloned();
     match sh {
         Some(sh) => {
             sh.kill();
+            s.shells.forget(&b.id);
             Ok(Json(json!({ "ok": true })))
         }
         None => Err(ApiErr(StatusCode::NOT_FOUND, format!("no shell {}", b.id))),
@@ -391,6 +529,15 @@ mod tests {
     use hxgo_common::Config;
 
     #[test]
+    fn osc7_cwd() {
+        let tmp = std::env::temp_dir();
+        let url = format!("x\x1b]7;file://host{}\x1b\\y", tmp.to_string_lossy().replace(' ', "%20"));
+        assert_eq!(osc7_dir(url.as_bytes()), Some(tmp.clone()));
+        assert_eq!(osc7_dir(b"\x1b]7;file:///nope/not/here\x07"), None);
+        assert_eq!(osc7_dir(b"plain output"), None);
+    }
+
+    #[test]
     fn shell_roundtrip_and_reattach() {
         let base = std::env::temp_dir().join(format!("hxgo-pty-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
@@ -398,7 +545,7 @@ mod tests {
             std::env::set_var("HXGO_SHELL", "sh");
         }
         let ctx = Ctx::new(Config { root: base.clone(), runtime: base.join("rt"), web: base.clone(), dev: true, opencode_port: 1 });
-        let shells = Shells::new(ctx);
+        let shells = Arc::new(Shells::new(ctx, &base.join("data")));
         assert!(shells.profile.exists());
         let sh = shells.get_or_spawn("t1", None, Kind::Pwsh).unwrap();
         sh.write("echo hx\u{e9}go-ok\n".as_bytes());
@@ -413,6 +560,17 @@ mod tests {
         }
         // Same id reattaches to the same process.
         assert!(Arc::ptr_eq(&sh, &shells.get_or_spawn("t1", None, Kind::Pwsh).unwrap()));
+        // Persisting writes the list and scrollback; a new Shells restores the terminal with it.
+        shells.persist();
+        assert!(base.join("data/terminals/terminals.json").exists());
+        assert!(std::fs::read(base.join("data/terminals/t1.log")).unwrap().len() > 0);
+        let ctx2 = Ctx::new(Config { root: base.clone(), runtime: base.join("rt"), web: base.clone(), dev: true, opencode_port: 1 });
+        let shells2 = Arc::new(Shells::new(ctx2, &base.join("data")));
+        shells2.restore_and_persist();
+        let back = shells2.map.lock().unwrap().get("t1").cloned().expect("restored");
+        let (replay, _) = back.attach();
+        assert!(String::from_utf8_lossy(&replay).contains("hxgo restarted"));
+        back.kill();
         sh.kill();
         assert!(!sh.alive.load(Ordering::SeqCst));
         let _ = std::fs::remove_dir_all(&base);

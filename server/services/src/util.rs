@@ -62,6 +62,17 @@ pub fn ago(unix_secs: u64) -> String {
     }
 }
 
+/// Where hxgo keeps its own state (terminal list + scrollback, UI state): `HXGO_DATA`, else
+/// `%LOCALAPPDATA%\hxgo`, else `<runtime>/data`.
+pub fn data_dir(ctx: &hxgo_common::Ctx) -> std::path::PathBuf {
+    let d = std::env::var_os("HXGO_DATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("hxgo")))
+        .unwrap_or_else(|| ctx.cfg.runtime.join("data"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
 // ---------------------------------------------------------------------------------------------
 // Request guard
 // ---------------------------------------------------------------------------------------------
