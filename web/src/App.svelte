@@ -24,15 +24,27 @@
 
   ui.boot()
 
-  // ---- the app is exactly the visual viewport, so the iOS keyboard never covers it
-  let vh = $state(innerHeight), vtop = $state(0)
+  // ---- with the keyboard up the app is exactly the visual viewport, so the keyboard never covers it.
+  // With it down the app fills the layout viewport (top:0, bottom:0) and ignores visualViewport:
+  // iOS 26 standalone leaves visualViewport ~24px short and offset after the keyboard closes,
+  // which pushed the app up under the status bar and left an empty band at the bottom.
+  let vh = $state(0), vtop = $state(0)   // vh 0: keyboard down, fill the screen
   onMount(() => {
     const vv = window.visualViewport
     // don't fight iOS while it scrolls a real input (search, commit message) into view:
     // resetting the scroll mid-focus is what made the keyboard open and close again
     const realInput = () => { const a = document.activeElement; return a && a !== ta && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') }
-    const f = () => { vh = Math.round(vv ? vv.height : innerHeight); vtop = Math.round(vv ? vv.offsetTop : 0); if (scrollY && !realInput()) scrollTo(0, 0) }
-    vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f); f()
+    const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') }
+    const f = () => {
+      const kb = vv && typing() && innerHeight - vv.height > 120
+      if (kb) { vh = Math.round(vv.height); vtop = Math.round(vv.offsetTop) }
+      else { vh = 0; vtop = 0 }
+      if ((!kb || scrollY) && !realInput()) scrollTo(0, 0)
+    }
+    // iOS reports the closed keyboard late; look again once it has settled
+    const later = () => { f(); setTimeout(f, 80); setTimeout(f, 350) }
+    vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f)
+    addEventListener('focusin', later); addEventListener('focusout', later); f()
     ui.start(); editor.start(); app.start(); wireHaptics()
   })
 
@@ -91,7 +103,7 @@
 </script>
 
 <Elsewhere />
-<div class="app" data-mode={mode} style="height:{vh}px;transform:translateY({vtop}px)">
+<div class="app" data-mode={mode} style={vh ? `bottom:auto;height:${vh}px;transform:translateY(${vtop}px)` : ''}>
   <textarea bind:this={ta} class="kb" data-testid="input"></textarea>
   <TopBar />
   <div class="main">
@@ -121,7 +133,7 @@
 </div>
 
 <style>
-  .app { position: fixed; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--hx-bg);
+  .app { position: fixed; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--hx-bg);
     padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .kb { position: fixed; top: 0; left: 0; width: 2px; height: 2px; font-size: 16px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; caret-color: transparent; color: transparent; background: transparent; z-index: -1; }
   .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
