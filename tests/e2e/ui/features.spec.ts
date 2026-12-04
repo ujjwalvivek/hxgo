@@ -3,14 +3,21 @@ import type { Page } from '@playwright/test'
 import { hfetch, readDisk, scratch } from '../lib/env'
 import { expect, show, test } from '../lib/ui'
 
-/** Horizontal swipe on the code area (touchstart/touchend, like a thumb). */
+/** Horizontal swipe on the code area (touchstart/touchend, like a thumb). WebKit has no Touch
+ *  constructor, so the events are plain Events carrying touch lists with the fields the app reads. */
 async function swipe(page: Page, dx: number) {
   await page.getByTestId('editor').evaluate((el, dx) => {
     const r = el.getBoundingClientRect()
     const x = r.left + r.width / 2 - dx / 2, y = r.top + r.height / 2
-    const t = (cx: number) => new Touch({ identifier: 1, target: el, clientX: cx, clientY: y })
-    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t(x)], changedTouches: [t(x)] }))
-    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [t(x + dx)] }))
+    const t = (cx: number) => ({ identifier: 1, target: el, clientX: cx, clientY: y, pageX: cx, pageY: y, screenX: cx, screenY: y })
+    const fire = (type: string, touches: object[], changed: object[]) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'touches', { value: touches })
+      Object.defineProperty(e, 'changedTouches', { value: changed })
+      el.dispatchEvent(e)
+    }
+    fire('touchstart', [t(x)], [t(x)])
+    fire('touchend', [], [t(x + dx)])
   }, dx)
 }
 
