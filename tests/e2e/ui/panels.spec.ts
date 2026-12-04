@@ -1,5 +1,5 @@
 // Files + Git panel (left, 88%), Terminal (full screen), Agent (full screen).
-import { disk, writeDisk } from '../lib/env'
+import { disk, onPath, writeDisk } from '../lib/env'
 import { git } from '../lib/fixtures'
 import { Api } from '../lib/test'
 import { expect, keyboardDown, lineText, padBlocked, show, test } from '../lib/ui'
@@ -228,6 +228,7 @@ test.describe('agent', () => {
   })
 
   test('agent screen connects to the opencode pty', async ({ page, app }) => {
+    test.skip(!onPath('opencode'), 'opencode is not installed')
     const urls: string[] = []
     page.on('websocket', (ws) => urls.push(ws.url()))
     await app.key('agent').tap()

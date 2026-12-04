@@ -41,4 +41,10 @@ export function scratch(name: string, text: string) {
   return wire
 }
 
+/** A program is on PATH (opencode, rust-analyzer): tests that need one skip without it. */
+export function onPath(bin: string) {
+  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']
+  return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && exts.some((e) => fs.existsSync(path.join(d, bin + e))))
+}
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))

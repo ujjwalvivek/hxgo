@@ -1,6 +1,7 @@
 // Regression: on iOS, xterm grabbed focus on every tap so the keyboard flickered / typing went nowhere.
 // Taps on the agent / raw terminal screen must keep focus on the one hidden textarea, and keys must reach the pty.
 import type { Page } from '@playwright/test'
+import { onPath } from '../lib/env'
 import { expect, test } from '../lib/ui'
 
 /** Record text sent on /ws/pty sockets. */
@@ -25,6 +26,7 @@ async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[]
 }
 
 test('agent: repeated taps keep the keyboard on the hidden input and keys reach the pty', async ({ page, app }) => {
+  test.skip(!onPath('opencode'), 'opencode is not installed')
   const sent = ptySent(page)
   await app.key('agent').tap()
   await expect(app.agent.screen).toBeVisible()
