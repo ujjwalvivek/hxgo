@@ -26,7 +26,8 @@ test('every pad key is present, inside the screen, and thumb-sized', async ({ ap
   for (const [label, cmd] of [...PAD.top, ...PAD.move, ...PAD.act]) {
     const k = app.key(cmd)
     await expect(k, `${label} (${cmd})`).toBeVisible()
-    await expect(k, `${label} in viewport`).toBeInViewport({ ratio: 1 })
+    // 0.99: fractional viewport sizes leave a sub-pixel sliver outside on some phones
+    await expect(k, `${label} in viewport`).toBeInViewport({ ratio: 0.99 })
     const b = (await k.boundingBox())!
     expect(b.height, `${label} height`).toBeGreaterThanOrEqual(top.has(cmd) ? 30 : 36)
     expect(b.width, `${label} width`).toBeGreaterThanOrEqual(36)
