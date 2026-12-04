@@ -35,6 +35,8 @@ use tokio::sync::broadcast;
 const REPLAY: usize = 1024 * 1024;
 const MAX_SHELLS: usize = 12;
 const PROFILE: &str = include_str!("pwsh-marks.ps1");
+/// Back to the main screen with mouse reporting, bracketed paste and hidden cursor undone.
+const RESET_MODES: &[u8] = b"\x1b[?1049l\x1b[?1047l\x1b[?47l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1l\x1b[?25h";
 
 pub fn routes() -> Router<S> {
     Router::new()
@@ -73,6 +75,70 @@ pub struct Shell {
     dirty: AtomicBool,
     /// A client attached before: its terminal answered the queries in the replay buffer.
     attached: AtomicBool,
+    /// Private modes (alt screen, mouse, bracketed paste…) the program has set, so a TUI can be
+    /// reattached without replaying its whole output history.
+    modes: Mutex<Modes>,
+}
+
+/// Tracks DEC private modes (`CSI ? Pn h` / `CSI ? Pn l`) across output chunks.
+#[derive(Default)]
+struct Modes {
+    st: u8, // 0 text, 1 after ESC, 2 in CSI ?, 3 in other CSI
+    num: u32,
+    nums: Vec<u32>,
+    set: std::collections::BTreeMap<u32, bool>,
+}
+
+impl Modes {
+    /// Modes worth restoring on a fresh terminal: cursor keys, cursor visibility, alt screens,
+    /// mouse reporting and encodings, focus events, bracketed paste.
+    const KEEP: [u32; 12] = [1, 25, 47, 1047, 1049, 1000, 1002, 1003, 1004, 1006, 1015, 2004];
+
+    fn feed(&mut self, data: &[u8]) {
+        for &b in data {
+            match self.st {
+                0 => if b == 0x1b { self.st = 1 },
+                1 => {
+                    self.st = if b == b'[' { 3 } else if b == 0x1b { 1 } else { 0 };
+                    self.num = 0;
+                    self.nums.clear();
+                }
+                2 | 3 => match b {
+                    b'?' if self.st == 3 && self.num == 0 && self.nums.is_empty() => self.st = 2,
+                    b'0'..=b'9' => self.num = self.num.saturating_mul(10).saturating_add((b - b'0') as u32),
+                    b';' => self.nums.push(std::mem::take(&mut self.num)),
+                    0x1b => self.st = 1,
+                    0x40..=0x7e => {
+                        if self.st == 2 && (b == b'h' || b == b'l') {
+                            self.nums.push(self.num);
+                            for &n in &self.nums {
+                                if Self::KEEP.contains(&n) {
+                                    self.set.insert(n, b == b'h');
+                                }
+                            }
+                        }
+                        self.st = 0;
+                    }
+                    0x20..=0x3f => {}
+                    _ => self.st = 0,
+                },
+                _ => self.st = 0,
+            }
+        }
+    }
+
+    /// Escape sequences that put a blank terminal into the same modes, screen cleared.
+    fn restore(&self) -> Vec<u8> {
+        let mut out = b"\x1b[0m".to_vec();
+        let alt = [1049u32, 1047, 47];
+        for n in alt.iter().chain(Self::KEEP.iter().filter(|n| !alt.contains(n))) {
+            if let Some(&on) = self.set.get(n) {
+                out.extend_from_slice(format!("\x1b[?{n}{}", if on { 'h' } else { 'l' }).as_bytes());
+            }
+        }
+        out.extend_from_slice(b"\x1b[H\x1b[2J");
+        out
+    }
 }
 
 /// What's saved so terminals come back after hxgo restarts (`<data>/terminals.json`).
@@ -121,8 +187,14 @@ impl Shells {
             }
             let kind = if t.kind == "opencode" { Kind::Opencode } else { Kind::Pwsh };
             let cwd = (t.cwd.is_dir() && inside_root(&self.ctx.cfg.root, &t.cwd)).then_some(t.cwd.clone());
-            let mut old = std::fs::read(self.dir.join(format!("{}.log", t.id))).unwrap_or_default();
+            // A TUI's old output is only a pile of screen redraws: opencode starts clean.
+            let mut old = match kind {
+                Kind::Pwsh => std::fs::read(self.dir.join(format!("{}.log", t.id))).unwrap_or_default(),
+                Kind::Opencode => Vec::new(),
+            };
             if !old.is_empty() {
+                // leave whatever screen and modes the old output ended in before the marker
+                old.extend_from_slice(RESET_MODES);
                 old.extend_from_slice(b"\x1b[0m\r\n\x1b[2m--- hxgo restarted ---\x1b[0m\r\n");
             }
             match self.spawn(&t.id, t.project.clone(), kind, cwd, old) {
@@ -151,7 +223,7 @@ impl Shells {
             map.values().cloned().collect()
         };
         for sh in &shells {
-            if sh.dirty.swap(false, Ordering::SeqCst) {
+            if sh.dirty.swap(false, Ordering::SeqCst) && sh.kind == Kind::Pwsh {
                 let (data, _) = sh.attach(false);
                 let _ = write_atomic(&self.dir.join(format!("{}.log", sh.id)), &data);
             }
@@ -263,6 +335,7 @@ impl Shells {
             cwd: Mutex::new(cwd.clone()),
             dirty: AtomicBool::new(true),
             attached: AtomicBool::new(false),
+            modes: Mutex::new(Modes::default()),
         });
 
         let r = sh.clone();
@@ -290,6 +363,7 @@ impl Shell {
     fn push(&self, data: &[u8]) {
         let mut buf = self.buf.lock().unwrap();
         buf.extend(data);
+        self.modes.lock().unwrap().feed(data);
         if buf.len() > REPLAY {
             let extra = buf.len() - REPLAY;
             buf.drain(..extra);
@@ -322,7 +396,21 @@ impl Shell {
         let data = [a, b].concat();
         // The first client must see ConPTY's startup cursor query (it waits for the answer);
         // later ones would answer it again.
-        if client && self.attached.swap(true, Ordering::SeqCst) { (strip_queries(&data), rx) } else { (data, rx) }
+        if client && self.attached.swap(true, Ordering::SeqCst) {
+            // A TUI is reattached as a blank screen in its current modes; the client's resize then
+            // makes it redraw (see `pump`). Replaying megabytes of old redraws garbled the screen.
+            if self.kind == Kind::Opencode {
+                return (self.modes.lock().unwrap().restore(), rx);
+            }
+            (strip_queries(&data), rx)
+        } else {
+            (data, rx)
+        }
+    }
+
+    /// Whether `attach(true)` would hand a reattaching TUI a blank screen it must redraw.
+    fn redraws_on_attach(&self) -> bool {
+        self.kind == Kind::Opencode && self.attached.load(Ordering::SeqCst)
     }
 
     fn write(&self, data: &[u8]) {
@@ -452,6 +540,10 @@ struct ClientMsg {
 /// Output goes out as binary frames (raw bytes; xterm takes Uint8Array), so multibyte
 /// characters split across reads are never mangled.
 async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
+    // A reattached TUI gets a blank screen; nudge its size once the client says how big it is,
+    // so it repaints everything (a resize to the same size is a no-op for ConPTY).
+    let mut jiggle = sh.redraws_on_attach();
+    let mut settle: Option<(u16, u16)> = None;
     let (replay, mut rx) = sh.attach(true);
     if !replay.is_empty() && sock.send(Message::Binary(replay.into())).await.is_err() {
         return;
@@ -485,6 +577,7 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
             }
             _ = release => {
                 hold = None;
+                if let Some((cols, rows)) = settle.take() { sh.resize(cols, rows); }
                 if !held.is_empty() { sh.write(&std::mem::take(&mut held)); }
             }
             out = rx.recv() => match out {
@@ -504,7 +597,14 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
                     Some(Ok(Message::Text(t))) => {
                         if let Ok(c) = serde_json::from_str::<ClientMsg>(t.as_str()) {
                             if let Some((cols, rows)) = c.r {
-                                sh.resize(cols, rows);
+                                if std::mem::take(&mut jiggle) {
+                                    sh.resize(cols, rows.saturating_sub(1).max(2));
+                                    settle = Some((cols, rows));
+                                } else if settle.is_some() {
+                                    settle = Some((cols, rows));
+                                } else {
+                                    sh.resize(cols, rows);
+                                }
                                 hold = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(250));
                             }
                             input = c.i.map(String::into_bytes);
@@ -584,6 +684,20 @@ mod tests {
         assert_eq!(osc7_dir(url.as_bytes()), Some(tmp.clone()));
         assert_eq!(osc7_dir(b"\x1b]7;file:///nope/not/here\x07"), None);
         assert_eq!(osc7_dir(b"plain output"), None);
+    }
+
+    #[test]
+    fn modes_tracked_across_chunks() {
+        let mut m = Modes::default();
+        m.feed(b"hi\x1b[?1049h\x1b[?10");
+        m.feed(b"00;1006h\x1b[?25l\x1b[1;1Hx\x1b[?1000l");
+        assert_eq!(m.set.get(&1049), Some(&true));
+        assert_eq!(m.set.get(&1006), Some(&true));
+        assert_eq!(m.set.get(&1000), Some(&false));
+        assert_eq!(m.set.get(&25), Some(&false));
+        let r = String::from_utf8(m.restore()).unwrap();
+        assert!(r.starts_with("\x1b[0m\x1b[?1049h"), "{r:?}");
+        assert!(r.contains("\x1b[?1006h") && r.contains("\x1b[?1000l") && r.ends_with("\x1b[H\x1b[2J"));
     }
 
     #[test]
