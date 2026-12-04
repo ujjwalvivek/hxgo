@@ -2,6 +2,12 @@
 
 A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.2.4
+- A bottom band with the hxgo wordmark sits under every view (editor, terminal, agent, files and git). Keys and panels stop above it, so the home-indicator swipe never lands on a key and the first tap on the terminal and agent keys works. The band hides while the keyboard is up.
+- Agent: the typing caret stays at the end of what you typed, so a tap can't strand it mid-text. New keys: `clr` clears the prompt line, `home` and `end` move to its ends.
+- Agent and terminal no longer jump when the keyboard opens: the screen keeps its size and slides up so the prompt stays in view, instead of the program re-laying itself out.
+- Terminal: each command block keeps its own output once it finishes, so `clear`, redraws and long sessions no longer show "(scrolled out of history)" or another command's output under it. `clear` / `cls` start the block list over. Block text is as wide as the shell, so box tables (sccc, etc.) stay whole, and the last lines are no longer cut off.
+
 ## What's new in 0.2.3
 - Agent: type straight into opencode's own prompt with autocorrect, predictions and dictation; long-press the prompt for the iOS Paste menu.
 - Agent: taps click inside opencode (tabs, buttons, list items). Swipes still scroll. Turn on `sel` and drag to select, then `copy`; `paste` pastes the clipboard.
