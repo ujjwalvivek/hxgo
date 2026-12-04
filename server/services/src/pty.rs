@@ -314,7 +314,7 @@ impl Shell {
         let buf = self.buf.lock().unwrap();
         let rx = self.tx.subscribe();
         let (a, b) = buf.as_slices();
-        ([a, b].concat(), rx)
+        (strip_queries(&[a, b].concat()), rx)
     }
 
     fn write(&self, data: &[u8]) {
@@ -517,6 +517,26 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
     }
 }
 
+/// Terminal queries (cursor position, device attributes, status) in replayed output would be
+/// answered a second time by the reattaching terminal, and the stray reply eats the first key
+/// typed next. Only live output may ask.
+fn strip_queries(data: &[u8]) -> Vec<u8> {
+    const Q: [&[u8]; 6] = [b"\x1b[6n", b"\x1b[5n", b"\x1b[c", b"\x1b[0c", b"\x1b[>c", b"\x1b[>0c"];
+    let mut out = Vec::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == 0x1b {
+            if let Some(q) = Q.iter().find(|q| data[i..].starts_with(q)) {
+                i += q.len();
+                continue;
+            }
+        }
+        out.push(data[i]);
+        i += 1;
+    }
+    out
+}
+
 async fn list(State(s): State<S>) -> Json<Value> {
     let map = s.shells.map.lock().unwrap();
     let mut v: Vec<Value> = map
@@ -556,6 +576,11 @@ mod tests {
         assert_eq!(osc7_dir(url.as_bytes()), Some(tmp.clone()));
         assert_eq!(osc7_dir(b"\x1b]7;file:///nope/not/here\x07"), None);
         assert_eq!(osc7_dir(b"plain output"), None);
+    }
+
+    #[test]
+    fn replay_drops_terminal_queries() {
+        assert_eq!(super::strip_queries(b"a\x1b[6nb\x1b[cc\x1b[1;1Hd"), b"abc\x1b[1;1Hd".to_vec());
     }
 
     #[test]
