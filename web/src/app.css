@@ -7,7 +7,7 @@
   --hx-fg: #F1D1D9; --hx-add: #9CC4A8; --hx-del: #D392A7; --hx-warn: #E6B47A; --hx-err: #F2879F;
   --hx-dim: #8F6172; --hx-scrim: rgba(29, 9, 18, .62);
   --hx-font: 'hx mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, monospace;
-  --key-h: 40px; --row-h: 32px; --gap: 4px;
+  --key-h: 36px; --btn-h: 30px; --row-h: 26px; --gap: 2px;
   /* syntax */
   --s-keyword: #D392A7; --s-string: #9CC4A8; --s-comment: #A26C80; --s-function: #F3BACB; --s-type: #E8C39E;
   --s-number: #F0A58F; --s-constant: #F0A58F; --s-builtin: #F0A58F; --s-variable: #F1D1D9; --s-property: #E7C6CF;
@@ -28,10 +28,10 @@ input::placeholder { color: var(--hx-dim); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .dim { color: var(--hx-muted); } .acc { color: var(--hx-accent); } .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .cap { font-size: 10px; color: var(--hx-muted); letter-spacing: .08em; text-transform: uppercase; }
-.btn { height: var(--key-h); padding: 0 12px; border: 1px solid var(--hx-border); background: var(--hx-surface); color: var(--hx-fg); white-space: nowrap; }
+.btn { height: var(--btn-h); padding: 0 10px; border: 1px solid var(--hx-border); background: var(--hx-surface); color: var(--hx-fg); white-space: nowrap; }
 .btn.pri { background: var(--hx-accent-dk); border-color: var(--hx-accent-dk); font-weight: 600; }
 .btn.out { border-color: var(--hx-accent); color: var(--hx-accent); background: transparent; font-weight: 600; }
-.inp { width: 100%; height: var(--key-h); padding: 0 10px; border: 1px solid var(--hx-border); background: var(--hx-bg); outline: none; }
+.inp { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--hx-border); background: var(--hx-bg); outline: none; }
 .inp:focus { border-color: var(--hx-accent); }
 .g-M, .g-A, .g-D, .g-C { font-weight: 600; } .g-M { color: var(--hx-accent); } .g-A { color: var(--hx-add); } .g-D { color: var(--hx-err); } .g-C { color: var(--hx-warn); }
 @keyframes inL { from { transform: translateX(-100%) } to { transform: none } }

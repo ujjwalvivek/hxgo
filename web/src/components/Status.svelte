@@ -39,21 +39,21 @@
     <span class="dim" data-testid="status-pos">{st.pos || '1:1'}</span>
     {#if st.sels > 1}<span class="acc">{st.sels}×</span>{/if}
     <span class="ell msg {level}" data-testid="status-msg">{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
-    <span class="off" class:vh={editor.conn === 'open'} data-testid="conn" data-state={editor.conn === 'open' ? 'open' : 'closed'}>{editor.conn === 'connecting' ? '◌' : '⊘'} offline</span>
+    <button onclick={() => { app.loadProjects(); editor.sock?.reconnect() }} class="off" class:vh={editor.conn === 'open'} data-testid="conn" data-state={editor.conn === 'open' ? 'open' : 'closed'}>{editor.conn === 'connecting' ? '◌' : '⊘'} offline</button>
   </div>
 {/if}
 
 <style>
-  .status { flex-shrink: 0; height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 0; font-size: 11px; background: var(--hx-panel); border-top: 1px solid var(--hx-border); }
-  .mode { height: 22px; line-height: 22px; padding: 0 7px; font-weight: 600; background: var(--hx-accent); color: var(--hx-bg); }
+  .status { flex-shrink: 0; height: 20px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 0; font-size: 11px; background: var(--hx-panel); border-top: 1px solid var(--hx-border); }
+  .mode { height: 20px; line-height: 20px; padding: 0 6px; font-weight: 600; background: var(--hx-accent); color: var(--hx-bg); }
   .mode.ins { background: var(--hx-add); } .mode.sel { background: var(--hx-warn); }
   .e { color: var(--hx-err); } .w { color: var(--hx-warn); }
   .msg { flex: 1; } .msg.warn { color: var(--hx-warn); } .msg.error { color: var(--hx-err); }
   .off { color: var(--hx-warn); padding-right: 8px; white-space: nowrap; }
-  .prompt { flex-shrink: 0; display: flex; align-items: center; height: 34px; background: var(--hx-panel); border-top: 1px solid var(--hx-accent); }
+  .prompt { flex-shrink: 0; display: flex; align-items: center; height: 30px; background: var(--hx-panel); border-top: 1px solid var(--hx-accent); }
   .pfx { width: 26px; text-align: center; color: var(--hx-accent); font-weight: 600; font-size: 14px; }
-  .prompt input { flex: 1; min-width: 0; height: 34px; border: 0; background: transparent; outline: none; padding: 0; }
-  .x { width: 38px; height: 34px; color: var(--hx-muted); font-size: 14px; }
-  .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 4px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
-  .chips button { flex-shrink: 0; height: 30px; padding: 0 10px; background: var(--hx-surface); border: 1px solid var(--hx-border); }
+  .prompt input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; outline: none; padding: 0; }
+  .x { width: 34px; height: 30px; color: var(--hx-muted); font-size: 14px; }
+  .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 2px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
+  .chips button { flex-shrink: 0; height: 28px; padding: 0 10px; background: var(--hx-surface); border: 1px solid var(--hx-border); }
 </style>

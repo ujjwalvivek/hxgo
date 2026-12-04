@@ -6,6 +6,7 @@ export async function api(path, body, method) {
   const opt = { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...HDR } }
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body) }
   const r = await fetch(path, opt)
+  if ((r.headers.get('content-type') || '').includes('text/html')) throw new Error('hxgo answered with a web page instead of data: an old server is running, restart it with run.ps1')
   const t = await r.text()
   let j = null
   try { j = t ? JSON.parse(t) : null } catch { j = { text: t } }

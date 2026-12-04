@@ -10,8 +10,10 @@ class App {
   picked = $state(localStorage.getItem('hx.project') || '') // project chosen in Files when no doc is open
   git = $state({})              // project -> /api/git reply (or {error})
   toast = $state(null)
+  issue = $state('')            // why the server can't be used, shown when offline
   fsTick = $state(0)            // bumps on fs_changed so trees refetch
   gitDiff = $state(null)        // {project, path} to show in Git tab
+  trees = $state({})            // project -> /api/tree reply, kept across panel opens
 
   project = $derived(editor.view?.doc?.project || this.picked || this.projects[0]?.name || '')
 
@@ -29,8 +31,12 @@ class App {
   }
 
   async loadProjects() {
-    try { const r = await api('/api/projects'); this.root = r.root || ''; this.projects = r.projects || [] }
-    catch (e) { this.say(`projects: ${e.message}`, 'error') }
+    try { const r = await api('/api/projects'); this.root = r.root || ''; this.projects = r.projects || []; this.issue = ''; if (this.project) this.loadTree(this.project) }
+    catch (e) { this.issue = e.message === 'Failed to fetch' ? 'server not reachable' : e.message; this.say(this.issue, 'error') }
+  }
+
+  async loadTree(p) {
+    try { this.trees[p] = await api('/api/tree?' + qs({ project: p })) } catch (e) { this.trees[p] = { error: e.message } }
   }
 
   pick(name) { this.picked = name; localStorage.setItem('hx.project', name) }

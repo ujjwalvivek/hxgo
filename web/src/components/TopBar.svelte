@@ -17,8 +17,8 @@
 </div>
 
 <style>
-  .top { flex-shrink: 0; height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 0 10px; border-bottom: 1px solid var(--hx-border); background: var(--hx-bg); font-size: 12px; }
-  .path { flex: 1; text-align: left; height: 28px; }
+  .top { flex-shrink: 0; height: 24px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 0 6px; border-bottom: 1px solid var(--hx-border); background: var(--hx-bg); font-size: 12px; }
+  .path { flex: 1; text-align: left; height: 24px; }
   .b { font-weight: 600; } .mod { color: var(--hx-accent); }
-  .br { height: 28px; padding: 0 10px; white-space: nowrap; font-size: 11px; }
+  .br { height: 24px; padding: 0 6px; white-space: nowrap; font-size: 11px; }
 </style>

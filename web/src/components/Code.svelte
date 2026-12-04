@@ -91,6 +91,12 @@
       const span = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-c]')
       if (span && row.contains(span)) col = span.classList.contains('eol') ? +span.dataset.c : +span.dataset.c + o
       else col = (v.lines.find((l) => l.n === n)?.text.length) ?? 0
+      // right of the last character on the line's last visual row: end of line
+      const txt = row.querySelector('.txt'), last = txt?.lastElementChild
+      if (last) {
+        const lb = last.getBoundingClientRect()
+        if (e.clientY >= lb.top && e.clientX >= lb.right) col = (v.lines.find((l) => l.n === n)?.text.length) ?? col
+      }
     }
     editor.tap(n, col)
   }
@@ -110,15 +116,12 @@
       {/each}
     {/each}
   {:else}
-    <div class="empty">
-      <img src="/wordmark/wordmark-text-dark.svg" alt="hxgo" width="120">
-      <div class="dim">{editor.conn === 'open' ? 'scratch buffer · i to type, Files to open' : 'connecting to hxgo…'}</div>
-    </div>
+    <div class="row cl"><span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar"></span><span class="dg"></span><span class="num">1</span></span><span class="txt hint">{editor.conn === 'open' ? 'scratch · i to type · Files to open a project' : editor.conn === 'connecting' ? 'connecting…' : `offline · ${app.issue || 'server not reachable'} · retrying`}</span></div>
   {/if}
 </div>
 
 <style>
-  .code { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 2px 0; font-size: 12px; line-height: 18px; background: var(--hx-bg); }
+  .code { flex: 1; min-height: 0; overflow: hidden; position: relative; cursor: pointer; /* iOS only sends click to elements that look clickable */ padding: 2px 0; font-size: 12px; line-height: 18px; background: var(--hx-bg); }
   .probe { position: absolute; visibility: hidden; white-space: pre; font-size: 12px; }
   .row { display: flex; align-items: flex-start; }
   .row.cl { background: var(--hx-surface); }
@@ -138,7 +141,7 @@
   .eol { display: inline-block; width: 1ch; height: 18px; vertical-align: top; }
   .diag { font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
   .diag.error { color: var(--hx-err); }
-  .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; opacity: .55; font-size: 11px; }
+  .hint { color: var(--hx-dim); }
   .s-keyword { color: var(--s-keyword); } .s-string { color: var(--s-string); } .s-comment { color: var(--s-comment); font-style: italic; }
   .s-function { color: var(--s-function); } .s-type { color: var(--s-type); } .s-number { color: var(--s-number); } .s-constant { color: var(--s-constant); }
   .s-builtin { color: var(--s-builtin); } .s-variable { color: var(--s-variable); } .s-property { color: var(--s-property); } .s-punctuation { color: var(--s-punctuation); }

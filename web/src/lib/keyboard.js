@@ -15,7 +15,8 @@ function reset() {
   ta.value = SENTINEL
   try { ta.setSelectionRange(SENTINEL.length, SENTINEL.length) } catch {}
 }
-const emitText = (s) => { s = unsmart(s); if (s) sink?.text(s) }
+// a newline arriving as text (WebKit fallback paths) is the Enter key, not a literal \n
+const emitText = (s) => { s = unsmart(s); const parts = s.split(/\r?\n/); parts.forEach((p, i) => { if (i) sink?.key('Enter'); if (p) sink?.text(p) }) }
 
 export function attach(el) {
   ta = el
@@ -48,9 +49,11 @@ export function attach(el) {
   el.addEventListener('compositionend', (e) => { composing = false; if (e.data) emitText(e.data); reset() })
   el.addEventListener('keydown', (e) => {
     if (composing || e.isComposing) return
-    const map = { Escape: 'Escape', Tab: 'Tab', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Home: 'Home', End: 'End' }
+    // Enter and Backspace are handled here (and their default prevented) so every browser sends them
+    // the same way; beforeinput then doesn't fire for them.
+    const map = { Enter: 'Enter', Backspace: 'Backspace', Escape: 'Escape', Tab: 'Tab', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Home: 'Home', End: 'End' }
     const k = map[e.key]
-    if (k) { e.preventDefault(); sink?.key(k, e) }
+    if (k && !e.metaKey && !e.altKey) { e.preventDefault(); sink?.key(k, e) }
     else if (e.ctrlKey && e.key.length === 1) { e.preventDefault(); sink?.ctrl?.(e.key) }
   })
   el.addEventListener('focus', reset)

@@ -36,12 +36,12 @@
 </div>
 
 <style>
-  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 4px 6px max(6px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; }
+  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 2px 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; }
   .head { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; }
-  .x { height: 28px; padding: 0 10px; color: var(--hx-accent); }
+  .x { height: 24px; padding: 0 10px; color: var(--hx-accent); }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); overflow-y: auto; }
   .k { height: var(--key-h); display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--hx-surface); border: 1px solid var(--hx-border); }
-  b { font-size: 13px; font-weight: 600; line-height: 16px; } i { font-style: normal; font-size: 9px; line-height: 11px; color: var(--hx-muted); }
+  b { font-size: 12px; font-weight: 600; line-height: 14px; } i { font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); }
   .list { display: flex; flex-direction: column; overflow-y: auto; }
   .buf { display: flex; justify-content: space-between; gap: 8px; height: var(--row-h); padding: 0 8px; text-align: left; border-bottom: 1px solid var(--hx-surface); }
   .buf.on { background: var(--hx-panel); color: var(--hx-accent); font-weight: 600; }

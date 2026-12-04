@@ -81,17 +81,17 @@
   .note { color: var(--hx-muted); padding: 8px 2px; } .err { color: var(--hx-err); }
   .head { display: flex; align-items: center; gap: var(--gap); flex-shrink: 0; }
   .head .ell { flex: 1; } .b { font-weight: 600; } .n { font-weight: 400; font-size: 11px; }
-  .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
-  .sec { display: flex; justify-content: space-between; align-items: center; padding: 6px 0 2px; }
-  .all { color: var(--hx-accent); font-size: 10px; text-transform: none; letter-spacing: 0; height: 24px; }
-  .chg { display: flex; align-items: center; gap: 6px; height: var(--key-h); padding-left: 8px; background: var(--hx-bg); flex-shrink: 0; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .sec { display: flex; justify-content: space-between; align-items: center; padding: 3px 0 1px; }
+  .all { color: var(--hx-accent); font-size: 10px; text-transform: none; letter-spacing: 0; height: 20px; }
+  .chg { display: flex; align-items: center; gap: 6px; height: 30px; padding-left: 6px; background: var(--hx-bg); flex-shrink: 0; }
   .st { width: 12px; } .path { flex: 1; text-align: left; height: 100%; }
   .n { font-size: 11px; white-space: nowrap; } .add { color: var(--hx-add); } .del { color: var(--hx-err); }
-  .stg { width: var(--key-h); height: var(--key-h); flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); font-size: 14px; }
+  .stg { width: 30px; height: 30px; flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); font-size: 14px; }
   .stg.on { background: var(--hx-accent-dk); border-color: var(--hx-accent-dk); color: var(--hx-fg); }
   .diff { margin: 0; padding: 4px 6px; background: var(--hx-night); font: inherit; font-size: 10.5px; line-height: 15px; white-space: pre-wrap; word-break: break-all; max-height: 50vh; overflow-y: auto; flex-shrink: 0; }
   .diff .a { color: var(--hx-add); } .diff .d { color: var(--hx-err); } .diff .h { color: var(--hx-muted); }
-  .cm { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; flex-shrink: 0; }
+  .cm { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; flex-shrink: 0; }
   .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); flex-shrink: 0; }
   .log { font-size: 11px; line-height: 15px; overflow-wrap: anywhere; }
 </style>

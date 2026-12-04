@@ -112,17 +112,17 @@
 
 <style>
   .agent { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--hx-surface); animation: inR .18s ease-out; font-size: 12px; }
-  .head { flex-shrink: 0; height: 30px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); }
-  .back { height: 30px; padding: 0 10px; color: var(--hx-accent); font-weight: 600; }
-  .ttl { flex: 1; height: 30px; text-align: right; padding-right: 10px; color: var(--hx-muted); font-size: 11px; }
+  .head { flex-shrink: 0; height: 26px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); }
+  .back { height: 26px; padding: 0 8px; color: var(--hx-accent); font-weight: 600; }
+  .ttl { flex: 1; height: 26px; text-align: right; padding-right: 6px; color: var(--hx-muted); font-size: 11px; }
   .menu { flex-shrink: 0; max-height: 55%; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 8px; background: var(--hx-panel); border-bottom: 1px solid var(--hx-accent); }
   .menu .cap { padding: 6px 0 2px; }
-  .mi { height: 30px; text-align: left; padding: 0 6px; display: flex; align-items: center; }
+  .mi { height: 26px; text-align: left; padding: 0 6px; display: flex; align-items: center; }
   .mi.on { background: var(--hx-plum); color: var(--hx-fg); font-weight: 600; }
-  .chat { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .chat { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px; display: flex; flex-direction: column; gap: 3px; }
   .hint { padding: 6px 2px; line-height: 17px; }
-  .me { align-self: flex-end; max-width: 88%; background: var(--hx-plum); padding: 6px 8px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .bot { max-width: 100%; background: var(--hx-panel); padding: 6px 8px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .me { align-self: flex-end; max-width: 88%; background: var(--hx-plum); padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bot { max-width: 100%; background: var(--hx-panel); padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
   .bot pre { margin: 4px 0; padding: 4px 6px; background: var(--hx-night); font: inherit; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
   .think { text-align: left; color: var(--hx-dim); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 16px; }
   .tool { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--hx-muted); min-width: 0; }
@@ -131,8 +131,8 @@
   .err { color: var(--hx-err); overflow-wrap: anywhere; } .sm { font-size: 11px; }
   .perm { border: 1px solid var(--hx-warn); padding: 6px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
   .busy { font-size: 11px; }
-  .prompt { flex-shrink: 0; display: flex; gap: var(--gap); padding: 6px; border-top: 1px solid var(--hx-border); background: var(--hx-bg); }
+  .prompt { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; border-top: 1px solid var(--hx-border); background: var(--hx-bg); }
   .f { flex: 1; min-width: 0; } .f .inp { border-color: var(--hx-accent); }
-  .sq { width: var(--key-h); height: var(--key-h); flex-shrink: 0; background: var(--hx-accent-dk); font-size: 16px; font-weight: 600; }
+  .sq { width: 32px; height: 32px; flex-shrink: 0; background: var(--hx-accent-dk); font-size: 16px; font-weight: 600; }
   .stop { background: var(--hx-err); color: var(--hx-night); font-size: 12px; }
 </style>

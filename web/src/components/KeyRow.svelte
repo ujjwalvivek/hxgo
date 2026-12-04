@@ -14,8 +14,8 @@
 </div>
 
 <style>
-  .row { flex-shrink: 0; display: flex; gap: var(--gap); padding: 4px; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
-  .esc { flex-shrink: 0; height: var(--key-h); min-width: 52px; background: var(--hx-accent-dk); font-size: 13px; font-weight: 600; }
+  .row { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
+  .esc { flex-shrink: 0; height: var(--key-h); min-width: 48px; background: var(--hx-accent-dk); font-size: 13px; font-weight: 600; }
   .scroll { display: flex; gap: var(--gap); overflow-x: auto; min-width: 0; }
-  .k { flex-shrink: 0; height: var(--key-h); min-width: 36px; padding: 0 6px; background: var(--hx-surface); border: 1px solid var(--hx-border); font-size: 14px; }
+  .k { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 5px; background: var(--hx-surface); border: 1px solid var(--hx-border); font-size: 14px; }
 </style>

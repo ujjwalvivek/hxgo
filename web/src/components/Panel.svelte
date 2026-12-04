@@ -19,9 +19,9 @@
 <style>
   .scrim { position: absolute; inset: 0; background: var(--hx-scrim); z-index: 5; }
   .panel { position: absolute; top: 0; bottom: 0; left: 0; width: 88%; z-index: 6; animation: inL .18s ease-out; background: var(--hx-surface);
-    border-right: 1px solid var(--hx-accent); padding: 6px 8px max(8px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    border-right: 1px solid var(--hx-accent); padding: 0 4px max(4px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
   .tabs { display: flex; flex-shrink: 0; border-bottom: 1px solid var(--hx-border); }
-  .tabs button { height: 34px; flex: 1; font-weight: 600; color: var(--hx-muted); border-bottom: 2px solid transparent; }
+  .tabs button { height: 28px; flex: 1; font-weight: 600; color: var(--hx-muted); border-bottom: 2px solid transparent; }
   .tabs button.on { color: var(--hx-accent); border-bottom-color: var(--hx-accent); }
-  .tabs .x { flex: 0 0 40px; font-size: 14px; }
+  .tabs .x { flex: 0 0 34px; font-size: 14px; }
 </style>

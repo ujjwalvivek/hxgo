@@ -35,13 +35,13 @@
 </div>
 
 <style>
-  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 6px 6px max(6px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-border); }
+  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 3px 4px max(3px, env(safe-area-inset-bottom)) 3px; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
   .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
-  .two { display: flex; gap: 8px; }
+  .two { display: flex; gap: var(--gap); }
   .g3 { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
   .k { height: var(--key-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; background: var(--hx-surface); border: 1px solid var(--hx-border); color: var(--hx-fg); }
-  .k.top { font-size: 12px; font-weight: 600; flex-direction: row; }
+  .k.top { height: 30px; font-size: 12px; font-weight: 600; flex-direction: row; }
   .k.act { background: var(--hx-panel); color: var(--hx-accent); }
-  b { font-size: 13px; font-weight: 600; line-height: 16px; }
-  i { font-style: normal; font-size: 9px; line-height: 11px; color: var(--hx-muted); }
+  b { font-size: 12px; font-weight: 600; line-height: 14px; }
+  i { font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); }
 </style>

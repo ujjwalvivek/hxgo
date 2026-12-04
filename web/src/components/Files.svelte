@@ -5,7 +5,7 @@
 
   let q = $state('')
   let found = $state.raw([])
-  let trees = $state({})          // project -> tree
+  const trees = $derived(app.trees)
   let open = $state(new Set(JSON.parse(localStorage.getItem('hx.open') || '[]')))
   let creating = $state(null)     // dir path where a new file is being named, or '#project'
   let newName = $state('')
@@ -16,9 +16,7 @@
   // refetch expanded projects on fs events
   $effect(() => { app.fsTick; for (const p of app.projects) if (open.has(p.name)) loadTree(p.name) })
 
-  async function loadTree(p) {
-    try { trees[p] = await api('/api/tree?' + qs({ project: p })) } catch (e) { trees[p] = { error: e.message } }
-  }
+  const loadTree = (p) => app.loadTree(p)
   function toggle(path) {
     const s = new Set(open)
     s.has(path) ? s.delete(path) : s.add(path)
@@ -86,7 +84,7 @@
     try { await api('/api/projects', { name, git: true }); await app.loadProjects(); app.pick(name); if (!open.has(name)) toggle(name); app.say(`created ${name}`) }
     catch (e) { app.say(e.message, 'error') }
   }
-  const pad = (d) => `padding-left:${8 + d * 14}px`
+  const pad = (d) => `padding-left:${4 + d * 12}px`
 </script>
 
 <label class="find"><span class="vh">Find file or project</span>
@@ -144,19 +142,19 @@
 
 <style>
   .find { position: relative; display: block; flex-shrink: 0; }
-  .clr { position: absolute; right: 0; top: 0; width: 38px; height: var(--key-h); color: var(--hx-muted); }
+  .clr { position: absolute; right: 0; top: 0; width: 32px; height: 32px; color: var(--hx-muted); }
   .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-  .sec { padding: 6px 0 2px; }
-  .r { display: flex; align-items: center; gap: 6px; min-height: var(--row-h); width: 100%; text-align: left; flex-shrink: 0; padding-right: 4px; }
+  .sec { padding: 3px 0 1px; }
+  .r { display: flex; align-items: center; gap: 4px; min-height: var(--row-h); width: 100%; text-align: left; flex-shrink: 0; padding-right: 4px; }
   .lbl { flex: 1; text-align: left; height: var(--row-h); }
   .proj { padding-left: 0; font-weight: 600; } .proj.on .lbl { color: var(--hx-accent); }
   .file.on { background: var(--hx-panel); color: var(--hx-accent); font-weight: 600; }
   .file .ell { flex: 1; }
   .g { width: 18px; text-align: center; flex-shrink: 0; }
-  .add { width: 32px; height: 28px; flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); }
+  .add { width: 28px; height: 22px; flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); }
   .m { color: var(--hx-accent); font-weight: 600; }
   .note { color: var(--hx-muted); font-size: 11px; padding: 6px 8px; }
-  .inp.sm { height: 30px; }
+  .inp.sm { height: 26px; }
   .np { flex-shrink: 0; border-style: dashed; }
   .newp { display: flex; gap: var(--gap); flex-shrink: 0; }
 </style>
