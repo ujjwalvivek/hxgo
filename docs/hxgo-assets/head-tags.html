@@ -2,7 +2,9 @@
 <meta name="theme-color" content="#2A0E1A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- "black", not "black-translucent": on iOS 26 a translucent status bar makes the installed app
+     a status-bar-height short (empty band at the bottom) and blurs whatever sits under it -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="hxgo">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/favicon.ico" sizes="16x16 32x32 48x48">
