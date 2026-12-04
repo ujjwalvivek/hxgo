@@ -239,7 +239,12 @@ fn viewport_scrolls_with_cursor() {
     assert_eq!(f.ed.doc().top, 0);
     f.ed.scroll_to(30);
     f.ed.ensure_cursor_in_view();
-    assert_eq!(f.ed.doc().top, 30, "scroll keeps the client's top once");
+    assert_eq!(f.ed.doc().top, 30, "scroll keeps the client's top");
+    f.ed.ensure_cursor_in_view();
+    assert_eq!(f.ed.doc().top, 30, "and keeps it while the cursor stays put");
+    f.ed.scroll_to(60);
+    run(&mut f.ed, &["move_line_down"]);
+    assert_eq!(f.ed.doc().top, 0, "a cursor move snaps back to the cursor");
 }
 
 #[test]

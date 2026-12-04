@@ -320,8 +320,9 @@ pub struct Editor {
     last_search: Option<String>,
     next_id: u64,
     pub scrolloff: usize,
-    /// Set by `scroll`: keep the client's chosen top for this frame.
-    keep_top: bool,
+    /// Set by `scroll`: keep the client's chosen top while the primary cursor stays where it
+    /// was (buffer index, cursor char). Any cursor move or buffer switch snaps back to the cursor.
+    keep_top: Option<(usize, usize)>,
     pub lsp: Option<lsp::Manager>,
     completion: Option<Completion>,
 }
@@ -372,7 +373,7 @@ impl Editor {
             last_search: None,
             next_id: 1,
             scrolloff: 3,
-            keep_top: false,
+            keep_top: None,
             lsp: None,
             completion: None,
         };
@@ -873,14 +874,19 @@ impl Editor {
     // ---------------------------------------------------------------- viewport
 
     pub fn ensure_cursor_in_view(&mut self) {
-        if std::mem::take(&mut self.keep_top) {
-            return;
-        }
         let rows = self.rows;
         let so = self.scrolloff.min(rows.saturating_sub(1) / 2);
-        let doc = &mut self.docs[self.cur];
+        let cur = self.cur;
+        let doc = &mut self.docs[cur];
         let text = doc.text.slice(..);
-        let line = text.char_to_line(doc.sel.primary().cursor(text));
+        let pos = doc.sel.primary().cursor(text);
+        if self.keep_top == Some((cur, pos)) {
+            let max_top = doc.visible_lines().saturating_sub(1);
+            doc.top = doc.top.min(max_top);
+            return;
+        }
+        self.keep_top = None;
+        let line = text.char_to_line(pos);
         if line < doc.top + so {
             doc.top = line.saturating_sub(so);
         } else if line + so >= doc.top + rows {
@@ -891,9 +897,12 @@ impl Editor {
     }
 
     pub fn scroll_to(&mut self, top: usize) {
+        let cur = self.cur;
         let doc = self.doc_mut();
         doc.top = top.min(doc.visible_lines().saturating_sub(1));
-        self.keep_top = true;
+        let text = doc.text.slice(..);
+        let pos = doc.sel.primary().cursor(text);
+        self.keep_top = Some((cur, pos));
     }
 
     // ---------------------------------------------------------------- insert mode

@@ -59,9 +59,13 @@
 
   // --- wrapping can push the cursor below the fold: ask the server to scroll down
   let scrolledFor = null
+  let heldAt = null
+  const curKey = (f) => { const c = f?.cursors?.find((c) => c.primary) ?? f?.cursors?.[0]; return c ? `${f.doc?.path}:${c.l}:${c.c}` : 'none' }
   $effect(() => {
     const f = v
     if (!f || !box || scrolledFor === f) return
+    if (heldAt && heldAt === curKey(f)) return   // the user scrolled away from the cursor on purpose
+    heldAt = null
     queueMicrotask(() => {
       const el = box.querySelector('.pri') || box.querySelector('.cur')
       if (!el) return
@@ -78,15 +82,69 @@
   // Taps are handled on touchend, not click: WebKit moves a click to the nearest button within a
   // finger's reach, so a tap on the first line used to open the top bar's Files/Git panel.
   let t0 = null
-  function touchStart(e) { const t = e.touches[0]; t0 = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null }
+  function touchStart(e) {
+    const t = e.touches[0]
+    t0 = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null
+    fling = 0; drag = null
+  }
   function touchEnd(e) {
     const t = e.changedTouches[0], s = t0; t0 = null
+    if (drag) { endDrag(); return }
     if (!s || !t || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10 || Date.now() - s.at > 600) return
     e.preventDefault() // no click after this touch, so nothing else gets it
     tapAt(document.elementFromPoint(t.clientX, t.clientY), t.clientX, t.clientY)
     onTap?.()
   }
   function tap(e) { tapAt(e.target, e.clientX, e.clientY) }
+
+  // --- vertical drag scrolls the view (the server keeps that top until the cursor moves),
+  // with a short fling after a quick release. Horizontal swipes stay with the buffer switcher.
+  let drag = null, fling = 0, sent = -1, raf = 0
+  function want(top) {
+    heldAt = curKey(v)
+    const max = Math.max(0, (v?.doc?.lines ?? 1) - 1)
+    top = Math.max(0, Math.min(max, Math.round(top)))
+    if (top === sent) return
+    sent = top
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; editor.scroll(sent) })
+  }
+  function touchMove(e) {
+    const t = e.touches[0], s = t0
+    if (!t || e.touches.length !== 1) return
+    if (!drag) {
+      if (!s) return
+      const dx = t.clientX - s.x, dy = t.clientY - s.y
+      if (Math.abs(dy) < 10 || Math.abs(dy) < Math.abs(dx)) return
+      drag = { y: t.clientY, top: v?.top ?? 0, samples: [] }
+      sent = drag.top
+    }
+    e.preventDefault()
+    const now = performance.now()
+    drag.samples.push([now, t.clientY]); if (drag.samples.length > 6) drag.samples.shift()
+    want(drag.top - (t.clientY - drag.y) / LH)
+  }
+  function endDrag() {
+    const d = drag; drag = null
+    const sm = d.samples, a = sm[0], b = sm.at(-1)
+    if (!a || b[0] - a[0] < 10 || performance.now() - b[0] > 80) return
+    let vel = -(b[1] - a[1]) / (b[0] - a[0]) / LH   // lines per ms
+    if (Math.abs(vel) < 0.02) return
+    let top = sent, last = performance.now()
+    const id = ++fling
+    const step = (now) => {
+      if (fling !== id) return
+      const dt = now - last; last = now
+      top += vel * dt; vel *= Math.pow(0.996, dt)
+      want(top)
+      if (Math.abs(vel) > 0.004) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  $effect(() => {
+    if (!box) return
+    box.addEventListener('touchmove', touchMove, { passive: false })
+    return () => box.removeEventListener('touchmove', touchMove)
+  })
   function tapAt(target, x, y) {
     const row = target?.closest?.('.row')
     if (!row || !v || !box.contains(row)) return
