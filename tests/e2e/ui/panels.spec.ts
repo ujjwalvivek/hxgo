@@ -195,7 +195,8 @@ test.describe('terminal', () => {
     await show(ed, app, 'alpha/src/lib.rs')
     await app.key('term').tap()
     await app.term.input.tap()
-    await page.keyboard.type('Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1')
+    // the shell is shared across tests and may sit in another project: refs resolve against its cwd
+    await page.keyboard.type(`Set-Location '${disk('alpha')}'; Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1`)
     await page.keyboard.press('Enter')
     const block = app.term.blocks.filter({ hasText: 'boom' }).last()
     await expect(block).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
@@ -234,7 +235,8 @@ test.describe('agent', () => {
     await app.key('agent').tap()
     await expect(app.agent.screen).toBeVisible()
     await expect.poll(() => urls.some((u) => u.includes('/ws/pty') && u.includes('kind=opencode'))).toBe(true)
-    await app.agent.screen.tap()
+    // taps on the agent screen land on its tap layer, which focuses the hidden input
+    await page.getByTestId('agent-tap').tap()
     expect(await page.evaluate(() => document.activeElement?.tagName)).toMatch(/TEXTAREA|INPUT/)
     await app.agent.close.tap()
   })

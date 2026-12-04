@@ -22,7 +22,11 @@ async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[]
     expect(await inputFocused(page), `focus after tap ${i + 1} on ${tapTarget}`).toBe(true)
   }
   await page.keyboard.type(word)
-  await expect.poll(() => sent.join('').includes(word), { message: `${word} reached the pty` }).toBe(true)
+  // the pty socket may predate the listener (opened at load or on takeover): the echo on screen counts too
+  const screen = () => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('\n'))
+  await expect.poll(async () => sent.join('').includes(word) || (await screen()).includes(word), { message: `${word} reached the pty` }).toBe(true)
+  // don't leave the word on the shared shell's prompt for the next test
+  for (let i = 0; i < word.length; i++) await page.keyboard.press('Backspace')
 }
 
 test('agent: repeated taps keep the keyboard on the hidden input and keys reach the pty', async ({ page, app }) => {
