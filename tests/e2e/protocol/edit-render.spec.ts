@@ -1,5 +1,5 @@
 // What a frame says about how to draw: highlight spans, UTF-16 columns, tabs, git diff gutter.
-import { readDisk, scratch } from '../lib/env'
+import { readDisk, scratch, writeDisk } from '../lib/env'
 import { MAIN_RS_HEAD } from '../lib/fixtures'
 import { expect, test } from '../lib/test'
 
@@ -116,11 +116,32 @@ test('files outside git have no diff marks', async ({ ed }) => {
   expect(f.lines.every((l) => l.diff === null)).toBe(true)
 })
 
-test('diag is null and diags empty until LSP lands', async ({ ed }) => {
-  const f = await ed.open('alpha/src/lib.rs')
-  expect(f.lines.every((l) => l.diag === null)).toBe(true)
-  expect(f.diags).toEqual([])
-  expect(f.status.diags).toEqual({ e: 0, w: 0 })
+test('diagnostics are well formed and agree with the line marks and counts', async ({ ed }) => {
+  const f = await ed.open('alpha/src/main.rs')
+  const sev = ['error', 'warning', 'info', 'hint']
+  for (const d of f.diags as any[]) {
+    expect(d).toMatchObject({ l: expect.any(Number), from: expect.any(Number), to: expect.any(Number), msg: expect.any(String) })
+    expect(sev).toContain(d.sev)
+  }
+  for (const l of f.lines) {
+    const here = (f.diags as any[]).filter((d) => d.l === l.n)
+    if (!here.length) expect(l.diag).toBeNull()
+    else expect(sev).toContain(l.diag)
+  }
+  expect(f.status.diags.e).toBeGreaterThanOrEqual((f.diags as any[]).filter((d) => d.sev === 'error' && f.lines.some((l) => l.n === d.l)).length)
+})
+
+test('LSP reports a type error (opt-in: HXGO_E2E_LSP=1, needs rust-analyzer)', async ({ ed }) => {
+  test.skip(!process.env.HXGO_E2E_LSP, 'set HXGO_E2E_LSP=1 when rust-analyzer is installed')
+  test.setTimeout(90_000)
+  writeDisk('alpha/src/bad.rs', 'pub fn f() -> i32 {\n    "not a number"\n}\n')
+  try {
+    const mark = ed.log.length
+    await ed.open('alpha/src/bad.rs')
+    const f = await ed.waitFor<any>((m) => m.t === 'frame' && m.doc.path === 'alpha/src/bad.rs' && m.diags.some((d: any) => d.sev === 'error'), mark, 80_000)
+    expect(f.lines.find((l: any) => l.n === 1).diag).toBe('error')
+    expect(f.status.diags.e).toBeGreaterThan(0)
+  } finally { await ed.command('q!') }
 })
 
 test('status.sel names: "" when collapsed, "line" for whole lines', async ({ ed }) => {

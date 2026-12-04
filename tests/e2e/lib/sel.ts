@@ -22,6 +22,7 @@ export const sel = (page: Page) => {
     rowKey: (k: string) => page.locator(`[data-testid="keyrow"] [data-key=${JSON.stringify(k)}]`),
     cmdline: t('cmdline'),
     pending: t('pending'),
+    lsp: t('lsp'), lspDetail: t('lsp-detail'), completion: t('completion'), hover: t('hover'),
     elsewhere: t('elsewhere'), takeOver: t('take-over'), phoneOnly: t('phone-only'),
     switcher: { panel: t('switcher'), q: t('switch-q'), item: (kind?: string) => kind ? page.locator(`[data-testid="switch-item"][data-kind="${kind}"]`) : t('switch-item') },
     searchline: t('searchline'),
@@ -38,7 +39,7 @@ export const sel = (page: Page) => {
       file: (p: string) => page.locator(`[data-testid="git-file"][data-path="${p}"]`),
       stage: (p: string) => page.locator(`[data-testid="git-file"][data-path="${p}"] [data-testid="stage-toggle"]`),
       message: t('commit-msg'), commit: t('commit'), push: t('push'), log: t('git-log-item'),
-      repo: t('git-repo'), repoItem: (name: string) => t('git-repo-item').filter({ hasText: name }),
+      pull: t('git-pull'), repo: t('git-repo'), repoItem: (name: string) => t('git-repo-item').filter({ hasText: name }),
     },
     term: {
       panel: t('panel-term'), blocks: t('term-block'), input: t('term-input'), run: t('term-run'),

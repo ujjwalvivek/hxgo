@@ -128,10 +128,12 @@ test('unknown command gives a warn msg naming it', async ({ ed }) => {
   expect(m).toContainEqual({ t: 'msg', level: 'warn', text: 'unknown command frobnicate_the_doc' })
 })
 
-test('goto_definition says it needs LSP', async ({ ed }) => {
+test('goto_definition answers (jump or a message), never hangs', async ({ ed }) => {
   await ed.open('alpha/src/lib.rs')
+  await ed.tap(1, 4)
+  const before = JSON.stringify(ed.primary)
   const m = await ed.cmdMsgs('goto_definition')
-  expect(m.some((x) => /LSP/i.test(x.text))).toBe(true)
+  expect(m.length > 0 || JSON.stringify(ed.primary) !== before || ed.frame.status.msg !== '').toBe(true)
 })
 
 test('state survives a reconnect (phone slept)', async ({ ed }) => {

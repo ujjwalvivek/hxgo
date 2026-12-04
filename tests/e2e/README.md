@@ -35,6 +35,7 @@ Server output goes to `tests/e2e/.state/server.log`.
 | `HXGO_E2E_KEEP=1` | keep the temp fixture folder after the run |
 | `HXGO_E2E_BROWSER=chromium` | run the phone projects in Chromium instead of WebKit (stand-in where WebKit can't be installed) |
 | `HXGO_E2E_BROWSER_PATH` | browser executable to launch |
+| `HXGO_E2E_LSP=1` | also wait for a real rust-analyzer diagnostic (needs rust-analyzer) |
 | `HXGO_E2E_AGENT=1` | also test the opencode agent pty (starts opencode) |
 
 Each UI test resets UI state with `PUT /api/state {}` and takes over the single-device slot if a previous page still holds it.
@@ -77,6 +78,7 @@ All selectors live in `lib/sel.ts`; rename there if the app uses different names
 | `commit-msg`, `commit`, `push`, `git-log-item` | Git tab | |
 | `git-repo`, `git-repo-item` | Git repo picker | |
 | `switcher`, `switch-q`, `switch-item` | quick switcher (space) | `switch-item` has `data-kind` = buffer / file / repo / command |
+| `lsp`, `lsp-detail` | LSP state segment in the status line and its popover | `lsp` has `data-state` |
 | `pending` | status line | shown while edits wait > 1.2 s for an ack |
 | `elsewhere`, `take-over` | connected-elsewhere wall | `data-state` = busy / evicted |
 | `phone-only` | gate for non-touch / large screens (`?anysize` bypasses) | |
