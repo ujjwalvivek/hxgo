@@ -2,27 +2,32 @@
 
 This guide takes you from a fresh Windows PC to hxgo on your phone's home screen.
 
-## 1. Prerequisites (on the PC)
+## 1. Prerequisites
+
+### On the PC
 
 | Tool | Why | Check |
 |---|---|---|
-| Windows 10 or 11 | ConPTY for the terminal | |
-| [PowerShell 7](https://aka.ms/powershell) (`pwsh`) | `run.ps1` uses pwsh 7 syntax, and terminals run pwsh | `pwsh -v` |
+| Windows 10 or 11 | ConPTY for terminals | |
+| [PowerShell 7](https://aka.ms/powershell) | `run.ps1` needs pwsh 7, and terminals run pwsh | `pwsh -v` |
 | [Rust](https://rustup.rs) with the MSVC toolchain | builds the server | `cargo -V` |
-| Visual Studio Build Tools, "Desktop development with C++" | the MSVC linker, plus the C compiler for tree-sitter grammars | `where cl` from a dev prompt |
+| Visual Studio Build Tools, "Desktop development with C++" | the MSVC linker, plus the C compiler for tree-sitter grammars | |
 | [Node.js](https://nodejs.org) 20.19+ or 22.12+ | builds the web app (Vite 7) | `node -v` |
-| [Git](https://git-scm.com) | pulls `helix-core`, grammar sources and powers the Git panel | `git --version` |
+| [Git](https://git-scm.com) | pulls `helix-core` and grammar sources, and powers the Git panel | `git --version` |
 | [Tailscale](https://tailscale.com/download) | the only way the phone reaches hxgo | `tailscale status` |
-| [opencode](https://opencode.ai) *(optional)* | the Agent panel | `opencode --version` |
+| [opencode](https://opencode.ai) (optional) | the Agent panel | `opencode --version` |
+| Language servers (optional) | diagnostics, completion, hover, go to definition. See [section 5](#5-language-servers). | |
 
-On the phone you need Tailscale installed and signed in to the **same tailnet** as the PC, and Safari.
+### On the phone
+
+Tailscale, signed in to the **same tailnet** as the PC, and Safari. hxgo is built for iPhone. Android phones in Chrome work too.
 
 ### Tailnet settings
 
-`tailscale serve` needs HTTPS certificates, which need two switches on in the [Tailscale admin console](https://login.tailscale.com/admin/dns):
+`tailscale serve` needs HTTPS certificates. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on:
 
-1. **MagicDNS** on.
-2. **HTTPS Certificates** on.
+1. **MagicDNS**
+2. **HTTPS Certificates**
 
 ## 2. Build and run
 
@@ -34,75 +39,145 @@ cd C:\Users\Vivi\.devlogs\hxgo
 `run.ps1` does these steps, skipping what's already done:
 
 1. **Web:** `npm ci` (first run only) and `npm run build` in `web/`, which produces `web/dist`.
-2. **Grammars:** builds tree-sitter grammars into `server/runtime/grammars/` the first time, or when you pass `-Grammars`. They're compiled from source with the C compiler, so the first run takes a few minutes. The default set covers Rust, TOML, JS/TS/TSX, JSON, Python, Go, HTML, CSS, Markdown, Bash, PowerShell, YAML, C, Svelte and SQL.
-3. **Server:** `cargo build --release --bin hxgo`. The first build fetches `helix-core` from the `ujjwalvivek/helide-rs` fork and takes a while.
+2. **Grammars:** `server/grammars.ps1` builds the tree-sitter grammars into `server/runtime/grammars/` and syncs the Helix queries, from the same helide-rs commit as `helix-core`. This runs the first time, or when you pass `-Grammars`. It compiles C, so the first run takes a few minutes. The default set is Rust, TOML, JavaScript, TypeScript, TSX, JSON, Python, Go, HTML, CSS, Markdown, Bash, PowerShell, YAML, C, Svelte and SQL, plus helpers for comments, regex and JSDoc. To build only some of them, run `pwsh -File server/grammars.ps1 rust toml`.
+3. **Server:** `cargo build --release --bin hxgo`.
 4. **Tailscale:** if `tailscale serve` isn't already proxying to the server, runs `tailscale serve --bg --https=443 http://127.0.0.1:8787`, then prints the phone URL.
-5. **Start:** sets the environment and runs `server\target\release\hxgo.exe`. It listens only on `127.0.0.1:8787`.
+5. **Old server:** if an older hxgo from this folder still holds the port, stops it. If something else holds the port, it stops and tells you which program.
+6. **Start:** runs `server\target\release\hxgo.exe` on `127.0.0.1:8787`.
+
+Leave the window open, because closing it stops hxgo. `tailscale serve --bg` keeps its setting across reboots, so after a reboot you only need to run `./run.ps1` again.
 
 ### Options
 
 | Command | Does |
 |---|---|
 | `./run.ps1` | Build what changed and start |
-| `./run.ps1 -SkipBuild` | Just start |
-| `./run.ps1 -Grammars` | Force a grammar rebuild |
-| `./run.ps1 -Dev` | Skip Tailscale and the identity check. Open `http://127.0.0.1:8787` in a desktop browser. |
-| `./run.ps1 -Root D:\code` | Use another projects folder (default `%USERPROFILE%\.devlogs`) |
+| `./run.ps1 -SkipBuild` | Start only |
+| `./run.ps1 -Grammars` | Rebuild the grammars |
+| `./run.ps1 -Dev` | Skip Tailscale and the identity check, on port **8788**. Open `http://127.0.0.1:8788/?anysize` on the PC. |
+| `./run.ps1 -Root D:\code` | Use another projects folder. The default is `%USERPROFILE%\.devlogs`. |
 | `./run.ps1 -Port 9000` | Use another local port |
 
-Leave the window open. Closing it stops hxgo. `tailscale serve --bg` keeps its setting across reboots, so you only need to rerun `run.ps1`.
+Dev mode refuses to run on 8787, because `tailscale serve` exposes that port to your tailnet.
 
-## 3. Open it on the phone
+## 3. Your projects
 
-1. Make sure Tailscale is connected on the phone.
-2. Open the URL `run.ps1` printed, `https://<pc-name>.<tailnet>.ts.net`, in **Safari**.
-3. Tap **Share → Add to Home Screen → Add**.
-4. Launch hxgo from the home screen icon. It opens full screen, with no Safari bars, to a blank editor.
+Every sub-folder of `%USERPROFILE%\.devlogs` is a project, and hxgo itself is one of them. The Files panel lists them all. The Git panel lists those that are git repos. **New project** in the Files panel creates a folder, with `git init` if you want it.
 
-To find the URL later: `tailscale status --json | ConvertFrom-Json | % { $_.Self.DNSName }`, or check the Tailscale app.
+## 4. Open it on the phone
 
-On Android, open the URL in Chrome and choose **Install app** or **Add to Home screen**. hxgo is tuned for iOS, but nothing in it is iOS-only.
+1. Turn Tailscale on on the phone.
+2. Open the URL `run.ps1` printed, `https://<pc-name>.<tailnet>.ts.net`, in Safari.
+3. Tap **Share > Add to Home Screen > Add**.
+4. Launch hxgo from the home screen. It opens full screen on the cat rose splash, then shows the editor right where you left it.
 
-## 4. Configuration
+To find the URL later, look up the PC in the Tailscale app, or run `(tailscale status --json | ConvertFrom-Json).Self.DNSName` on the PC.
 
-`run.ps1` sets these for you. Set them yourself only if you start `hxgo.exe` directly.
+hxgo opens only on phones. A tablet or desktop browser gets a "hxgo runs on a phone" notice and never connects, so it can't take the session from your phone. During development, add `?anysize` to the URL to skip the check.
+
+### One device at a time
+
+Only one phone drives hxgo at a time. If you open it on a second device, that device shows **hxgo is open on another device**. Tap **use it here** to take over. The first device then shows **hxgo moved to another device**. Your buffers, terminals and panels stay on the PC and carry over unchanged. If a device closes hxgo, the PC frees its slot after 30 seconds.
+
+## 5. Language servers
+
+The editor starts a language server when you open a file in that language, if the server is installed. Without one, the file still opens with highlighting. Install any of these on the PC, then restart hxgo:
+
+| Language | Server | Install (pwsh) |
+|---|---|---|
+| Rust | rust-analyzer | `rustup component add rust-analyzer` |
+| TypeScript, JavaScript, TSX, JSX | TypeScript 7 (`tsc --lsp`) or typescript-language-server | `npm i -g typescript`, or `npm i -g typescript-language-server typescript@5` |
+| HTML, CSS, SCSS, JSON | vscode-langservers-extracted | `npm i -g vscode-langservers-extracted` |
+| Python | pyright (preferred), basedpyright, pylsp or ruff | `npm i -g pyright` |
+| Zig | zls | `winget install zigtools.zls` (needs a matching `zig` on PATH) |
+| Markdown | marksman | `winget install Artempyanykh.Marksman` |
+
+If ruff is installed, it adds lint diagnostics for Python. npm servers are started through their `.cmd` shims, so a global `npm i -g` is all they need.
+
+Each server runs from the topmost folder in the project that has a root marker (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig` and so on), or else from the project folder.
+
+## 6. Configuration
+
+`run.ps1` sets the first five for you.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HXGO_ROOT` | `%USERPROFILE%\.devlogs` | Folder with one sub-folder per project. Each git repo in it shows up in the Git panel's repo picker (`/api/repos`). Since hxgo lives in `.devlogs` too, it is one of the projects. |
-| `HXGO_PORT` | `8787` | Local port (loopback only) |
-| `HXGO_RUNTIME` | `server\runtime` | Helix runtime: `queries/` and `grammars/` |
-| `HXGO_WEB` | `web\dist` | Built web app |
-| `HXGO_DEV` | `0` | `1` skips the Tailscale identity check |
-| `HXGO_ALLOW` | *(unset)* | Comma-separated Tailscale logins allowed in, e.g. `you@example.com`. Unset means anyone on your tailnet. |
-| `HXGO_OPENCODE_PORT` | `4096` | Port for the `opencode serve` child process |
+| `HXGO_ROOT` | `%USERPROFILE%\.devlogs` | The folder of projects |
+| `HXGO_PORT` | `8787` (`8788` with `-Dev`) | Local port, loopback only |
+| `HXGO_RUNTIME` | `server\runtime` | Grammars and queries |
+| `HXGO_WEB` | `web\dist` | The built web app |
+| `HXGO_DEV` | `0` | `1` skips the Tailscale identity check. Not allowed on 8787. |
+| `HXGO_HOSTS` | (unset) | Extra hostnames hxgo answers to, comma-separated, such as a Tailscale IP or a short machine name |
+| `HXGO_ALLOW` | (unset) | Tailscale logins allowed in, comma-separated. Unset means anyone on your tailnet. |
+| `HXGO_DATA` | `%LOCALAPPDATA%\hxgo` | Where the editor session, terminals and UI state are saved |
+| `HXGO_OPENCODE` | (search) | Path to `opencode`. Otherwise it's looked up on PATH, then in `~/.bun/bin` and `~/.opencode/bin`. |
+| `HXGO_SHELL` | `pwsh.exe` | Shell for terminals |
 | `RUST_LOG` | `info` | Server log level |
 
-## 5. Security
+To open hxgo by its Tailscale IP or another name as well:
+
+```powershell
+$env:HXGO_HOSTS = '100.101.102.103,obsidian'; ./run.ps1
+```
+
+## 7. Security
 
 - The server binds to `127.0.0.1` only. Nothing on your LAN can reach it.
-- `tailscale serve` adds identity headers (`Tailscale-User-Login`, `Tailscale-User-Name`) to every request from the tailnet. hxgo refuses any request without them, with `401 open hxgo through tailscale serve`.
-- Set `HXGO_ALLOW` to your own login if other people share your tailnet.
-- **Never use `tailscale funnel`** for hxgo. It would put a shell on your PC on the public internet.
-- Deleting a file from the Files panel moves it to `.hxgo-trash/` in the project rather than erasing it.
+- `tailscale serve` provides HTTPS and adds `Tailscale-User-Login` to each request. hxgo refuses requests without it. Use `HXGO_ALLOW` to limit access to your own login if you share the tailnet.
+- **Host check:** hxgo answers only to this PC's `*.ts.net` name, `localhost`, `127.0.0.1` and anything in `HXGO_HOSTS`. This blocks DNS rebinding.
+- **Origin guard:** API calls need the `X-Hxgo: 1` header and a same-origin `Origin` header. WebSockets need a matching `Origin`, and cross-site requests are refused. Other web pages open in your browser can't drive hxgo.
+- **Don't use `tailscale funnel`** for hxgo. It would put a shell on your PC on the public internet.
+- Deleting a file from the Files panel moves it to `.hxgo-trash/` in that project. Nothing is hard-deleted.
 
-## 6. Troubleshooting
+## 8. Tests
+
+Unit tests, from `server/`:
+
+```powershell
+cargo test -p hxgo-common -p hxgo-services          # includes a real pwsh-under-ConPTY test and a git test
+$env:HXGO_TEST_RUNTIME = "$PWD\runtime"; cargo test -p hxgo-editor
+```
+
+The end-to-end suite runs with Playwright against a real `hxgo.exe` on port 8799, with throwaway fixture projects and its own `HXGO_DATA`, so your session is never touched. Build first with `./run.ps1 -Dev`, then stop it.
+
+```powershell
+cd tests/e2e
+npm ci
+npx playwright install webkit
+npx playwright test                       # everything
+npx playwright test --project=protocol    # server only, no browser
+npx playwright test --project=iphone-15   # one phone size (also iphone-se, iphone-15-pro-max)
+npx playwright show-report
+```
+
+Set `HXGO_E2E_AGENT=1` to also test the opencode agent. [tests/e2e/README.md](../tests/e2e/README.md) has every option.
+
+### Working on the UI without the server
+
+```powershell
+cd web
+npm run build; npm run mock     # canned server on http://127.0.0.1:8788
+npm run dev                     # or Vite with hot reload, proxying to the mock
+npm run shots                   # screenshots of every screen into web/shots
+```
+
+`LAG=600 npm run mock` adds latency so you can watch the local typing echo.
+
+## 9. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `401 open hxgo through tailscale serve` | You reached the port directly. Use the `https://…ts.net` URL, or run with `-Dev` for a desktop browser on the PC. |
+| `401 open hxgo through tailscale serve` | You reached the port directly. Use the `https://…ts.net` URL, or `-Dev` on the PC. |
 | `403 not allowed` | Your login isn't in `HXGO_ALLOW`. |
-| `401` from the phone even through the ts.net URL | Identity headers are only sent for normal user devices. Tagged devices and devices shared in from another tailnet don't get them. |
-| Phone can't load the URL at all | Check Tailscale is on in the phone, MagicDNS and HTTPS are on, and `tailscale serve status` shows `proxy http://127.0.0.1:8787`. |
-| `tailscale not found` warning | Install Tailscale, or add it to `PATH`, and rerun. |
-| Grammar build fails | Install the Visual Studio Build Tools C++ workload, then `./run.ps1 -Grammars`. |
-| No syntax colours for a file | Its grammar isn't in the default set, or the build was skipped. Rerun with `-Grammars`. |
-| Agent panel errors | Install opencode and check `opencode serve` runs by hand. hxgo starts it on first use. |
-| Old version after an update | Close the home screen app fully (swipe it away) and reopen it. |
-| Screen looks frozen after the phone slept | hxgo reconnects on its own, and the editor state lives on the PC so nothing is lost. If it stays stuck, close and reopen the app. *(Reconnect polish is planned for phase 4.)* |
-
-## 7. Development
-
-- `cd web; npm run dev` runs Vite with hot reload and proxies sockets to the server on `:8787`. Run the server with `./run.ps1 -Dev -SkipBuild` beside it.
-- Each crate under `server/` builds and tests on its own, e.g. `cargo test -p hxgo-editor`.
-- The protocol is in [`PROTOCOL.md`](../PROTOCOL.md). Change it there first.
+| `403` with a host or origin error | You opened hxgo by an IP or name it doesn't know. Add it to `HXGO_HOSTS`. |
+| `401` even through the ts.net URL | Tailscale sends identity headers only for normal user devices. Tagged devices and devices shared in from another tailnet don't get them. |
+| Phone can't load the URL | Check that Tailscale is on in the phone, MagicDNS and HTTPS are on, and `tailscale serve status` shows `proxy http://127.0.0.1:8787`. |
+| `Port 8787 is already used by …` | Another program holds the port. Stop it, or pass `-Port`. |
+| "hxgo runs on a phone" | You opened it on a tablet or desktop. Use a phone, or add `?anysize` while developing. |
+| "hxgo is open on another device" | Tap **use it here**. |
+| The splash says server not reachable | hxgo isn't running or Tailscale is off. Start `./run.ps1` and tap **retry**. |
+| A spinning counter in the status line | Edits are waiting for the PC. They're saved on the phone and are sent when it reconnects. |
+| No colours for a file | Its grammar isn't built. Run `./run.ps1 -Grammars`. |
+| "no language server installed for …" | Install one from [section 5](#5-language-servers) and restart hxgo. |
+| Agent says offline | Install opencode, or set `HXGO_OPENCODE`, then tap the restart button in the Agent header. |
+| Old version after an update | Swipe the home screen app away and reopen it. |

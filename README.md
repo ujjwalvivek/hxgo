@@ -1,18 +1,84 @@
-# hxgo
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-dark.svg">
+    <img src="docs/media/wordmark-light.svg" alt="hxgo" width="360">
+  </picture>
+</p>
 
-hxgo is a phone-first code editor in the spirit of Helix. A single Rust program runs on your Windows PC and does all the real editing work with `helix-core`. Your phone opens it as a web app (PWA) over Tailscale and only draws the screen and sends taps. You edit with two thumbs on an on-screen pad, with no gestures and no `contenteditable`, so iOS never zooms or jumps around.
+<p align="center"><b>A modal editor, on the go.</b><br>Helix editing on your phone, powered by your PC.</p>
 
-> **Status (4 Dec 2026):** hxgo is mid-build. The wire protocol, server skeleton, `run.ps1` and a UI prototype exist. The editor engine, file and git services, terminal blocks and the agent panel are still being written. These docs describe the design as specified in `PROTOCOL.md` and `CLAUDE.md`. Anything marked *(planned)* isn't working yet.
+<p align="center">
+  <a href="docs/setup.md">Setup</a> ·
+  <a href="docs/keymap.md">Keymap</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="PROTOCOL.md">Protocol</a>
+</p>
 
-## What you get
+<p align="center"><img src="docs/media/hero.png" alt="hxgo on a phone: editor, quick switcher, git, terminal and agent" width="100%"></p>
 
-- **Editor:** Helix motions, selections, text objects, `expand_selection` / `shrink_selection` on the syntax tree, undo/redo, tree-sitter highlighting, and git diff bars in the gutter.
-- **Two-thumb pad:** movement keys on the left, actions on the right. Tapping the pad never raises the keyboard.
-- **Insert mode:** the iOS keyboard plus a row of coding keys (Esc, Tab, arrows, brackets, `;`, `"`). Typing shows up instantly and syncs to the PC in the background.
-- **Files and Git panel:** fuzzy file search, a project tree with git markers, new projects, and staging, commit, push and fetch.
-- **Terminal:** persistent PowerShell 7 shells on the PC. Each command folds into a block marked ✓ or ✗.
-- **Agent:** a thin client for `opencode serve` running on the PC.
-- **Theme:** pastel rose with JetBrains Mono.
+---
+
+hxgo turns a phone into a real code editor. A single Rust program on your Windows PC runs the Helix editing engine, the language servers, git, PowerShell and opencode. The phone opens it over Tailscale as a home-screen app that only draws the screen and sends taps. You edit with two thumbs on an on-screen pad, and the iOS keyboard comes up only when you're typing.
+
+There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Everything lives on the PC, so you can close the app, lose signal or restart the server and come back to exactly where you were.
+
+## The editor
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/editor.png" alt="Normal mode with the two-thumb pad"></td>
+<td width="33%"><img src="docs/media/grow.png" alt="Selection grown to the enclosing closure"></td>
+<td width="33%"><img src="docs/media/insert.png" alt="Insert mode with the code key row"></td>
+</tr>
+<tr>
+<td><b>Two-thumb pad.</b> Your left thumb moves, your right thumb acts. Tapping the pad never raises the keyboard.</td>
+<td><b>Grow and shrink.</b> <code>A-o</code> climbs the syntax tree, from string to call to closure to statement, and the status line names what you have selected.</td>
+<td><b>Insert mode.</b> A scrolling row of code keys sits on the iOS keyboard. What you type shows up at once and syncs to the PC in the background.</td>
+</tr>
+</table>
+
+- Real Helix behaviour from `helix-core`: motions, multiple selections, text objects, undo and redo, tree-sitter highlighting for about 20 languages.
+- Language servers for Rust, TypeScript and JavaScript, Python, HTML, CSS, JSON, Zig and Markdown, with diagnostics, completion, hover docs and go to definition.
+- Git diff bars in the gutter, with diagnostics marked beside them.
+- Swipe sideways across the code to switch buffers. Every key gives a light haptic tick.
+
+## Get anywhere with `spc`
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/switcher.png" alt="Quick switcher"></td>
+<td width="33%"><img src="docs/media/key-grid.png" alt="Space menu key grid"></td>
+<td width="33%"><img src="docs/media/files.png" alt="Files panel"></td>
+</tr>
+<tr>
+<td><b>Quick switcher.</b> One fuzzy search over open buffers, files, repos and commands, ranked on the PC.</td>
+<td><b>Key grid.</b> Every Helix command that doesn't fit on the pad, including text objects.</td>
+<td><b>Files.</b> Every project under <code>.devlogs</code>, with git markers and fuzzy find.</td>
+</tr>
+</table>
+
+## Git, terminal and agent
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/git.png" alt="Git panel"></td>
+<td width="33%"><img src="docs/media/terminal.png" alt="Terminal with command blocks"></td>
+<td width="33%"><img src="docs/media/agent.png" alt="opencode agent"></td>
+</tr>
+<tr>
+<td><b>Git.</b> Pick a repo, read the diff, stage, commit, push and pull.</td>
+<td><b>Terminal.</b> Persistent PowerShell 7 on the PC. Each command folds into a block that passes or fails, and an error's <code>file:line</code> opens in the editor.</td>
+<td><b>Agent.</b> The real opencode TUI, running in a terminal on the PC, with keys for its shortcuts.</td>
+</tr>
+</table>
+
+## Built to stay out of your way
+
+- **Nothing is lost.** Buffers, unsaved text, selections, terminals and which panel was open all live on the PC and survive a page reload or a server restart.
+- **Typing never waits.** Edits made offline are queued on the phone and replayed exactly once when it reconnects. A small counter in the status line shows edits that are still waiting.
+- **One device at a time.** If you open hxgo somewhere else, the first device steps aside, and **use it here** takes it back.
+- **Phone only.** Tablets and desktops get a notice instead of the editor, so they can't take the session from your phone.
+- **Private by default.** The server listens on loopback only, and Tailscale provides HTTPS and identity. Requests from other origins and hosts are refused.
 
 ## Quick start
 
@@ -23,22 +89,21 @@ cd C:\Users\Vivi\.devlogs\hxgo
 ./run.ps1
 ```
 
-The script builds everything, points `tailscale serve` at the server and prints `Phone URL: https://<your-pc>.<tailnet>.ts.net`. Open that URL in Safari on the phone, then use **Share → Add to Home Screen**.
+`run.ps1` builds the web app, the grammars and the server, points `tailscale serve` at it and prints `Phone URL: https://<pc>.<tailnet>.ts.net`. Open that URL in Safari on your phone and choose **Share > Add to Home Screen**.
 
-See [setup.md](setup.md) for the full walkthrough.
+Read [docs/setup.md](docs/setup.md) for prerequisites, language servers, configuration and troubleshooting.
 
 ## Docs
 
-| Doc | What's in it |
+| | |
 |---|---|
-| [setup.md](setup.md) | Prerequisites, building, running, Tailscale, adding to the home screen, configuration, troubleshooting |
-| [keymap.md](keymap.md) | Cheat sheet for the pad, the insert row, the terminal keys and `:` commands |
-| [architecture.md](architecture.md) | How the server and the phone fit together, summarised from `PROTOCOL.md` |
-| [`../PROTOCOL.md`](../PROTOCOL.md) | The wire protocol itself, which is the source of truth |
-| [hxgo-assets/](hxgo-assets/) | Icons, splash screens, manifest and theme |
+| [Setup](docs/setup.md) | Install, build, run, Tailscale, the home screen, language servers, configuration, tests, troubleshooting |
+| [Keymap](docs/keymap.md) | The pad, the key grid, the switcher, the insert row, terminal and agent keys, `:` commands |
+| [Architecture](docs/architecture.md) | How the PC and the phone fit together, persistence, security and the design rules |
+| [Protocol](PROTOCOL.md) | The wire protocol, which is the source of truth |
 
-## Not goals
+## Stack
 
-- iPad and desktop. Those already have the Helix fork over ttyd or SSH.
-- Gestures. Everything is a tap.
-- Running anywhere but the PC. The phone is only a screen.
+Rust with `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork, `portable-pty` over ConPTY, `notify`, `nucleo` and `imara-diff`. Svelte 5 and Vite on the phone, with xterm.js for the terminals. The theme is cat rose in JetBrains Mono Nerd Font.
+
+<p align="center"><img src="docs/media/icon.svg" alt="" width="48"></p>
