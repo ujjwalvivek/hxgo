@@ -55,7 +55,9 @@ class Term {
     if (!this.term) this.create()
     if (!this.term.element) this.term.open(el)
     const ta = this.term.textarea
-    if (ta) { ta.readOnly = true; ta.tabIndex = -1; ta.setAttribute('inputmode', 'none') }
+    // xterm focuses its own textarea on every tap, which steals focus from ours and closes
+    // the iOS keyboard a moment after it opened. Disabled, it can't take focus at all.
+    if (ta) { ta.readOnly = true; ta.disabled = true; ta.tabIndex = -1; ta.setAttribute('inputmode', 'none'); ta.setAttribute('aria-hidden', 'true') }
     const ro = new ResizeObserver(() => this.refit())
     ro.observe(el)
     this.refit()

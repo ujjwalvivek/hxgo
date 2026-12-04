@@ -24,7 +24,10 @@
   let vh = $state(innerHeight), vtop = $state(0)
   onMount(() => {
     const vv = window.visualViewport
-    const f = () => { vh = Math.round(vv ? vv.height : innerHeight); vtop = Math.round(vv ? vv.offsetTop : 0); if (scrollY) scrollTo(0, 0) }
+    // don't fight iOS while it scrolls a real input (search, commit message) into view:
+    // resetting the scroll mid-focus is what made the keyboard open and close again
+    const realInput = () => { const a = document.activeElement; return a && a !== ta && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') }
+    const f = () => { vh = Math.round(vv ? vv.height : innerHeight); vtop = Math.round(vv ? vv.offsetTop : 0); if (scrollY && !realInput()) scrollTo(0, 0) }
     vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f); f()
     ui.start(); editor.start(); app.start()
   })

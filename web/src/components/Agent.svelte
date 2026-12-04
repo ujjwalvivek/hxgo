@@ -25,6 +25,7 @@
       t.send(`\x1b[<${up ? 64 : 65};${col};${row}M`.repeat(n))
     } else t.send((up ? '\x1b[A' : '\x1b[B').repeat(n))
   }
+  // the screen itself takes no pointer events (xterm would grab focus); taps and swipes land here
   function ts(e) { y0 = e.touches[0].clientY; acc = 0; moved = false }
   function tm(e) {
     if (y0 == null) return
@@ -34,7 +35,7 @@
     if (n) { moved = true; acc -= n * step; wheel(n > 0, Math.abs(n)) }
     e.preventDefault()
   }
-  function te() { y0 = null; if (!moved) tapType() }
+  function te(e) { y0 = null; if (!moved) { e.preventDefault(); tapType() } }   // preventDefault: no second, synthetic click
 
   const keys = [
     ['esc', () => t.sink.key('Escape')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.sink.key('Tab')],
@@ -52,9 +53,9 @@
     <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart opencode"><Icon n="refresh" /></button>
     <button data-testid="agent-close" class="hb back" onclick={() => app.close()}><Icon n="left" />editor</button>
   </div>
-  <div class="body" ontouchstart={ts} ontouchmove={tm} ontouchend={te}>
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="xt" data-testid="agent-screen" bind:this={xel} onclick={tapType}></div>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="body" data-testid="agent-tap" ontouchstart={ts} ontouchmove={tm} ontouchend={te} onclick={tapType}>
+    <div class="xt" data-testid="agent-screen" bind:this={xel}></div>
   </div>
   <div class="keys">{#each keys as [l, f]}<button class="key" class:on={l === 'ctrl' && t.ctrl} class:hot={l === '@ret'} onpointerdown={keep} onclick={f}>{#if l[0] === '@' && l.length > 1}<Icon n={l.slice(1)} />{:else}{l}{/if}</button>{/each}</div>
 </div>
@@ -71,7 +72,8 @@
   .hb { display: flex; align-items: center; gap: 4px; padding: 0 9px; color: var(--hx-muted); border-left: 1px solid var(--hx-border); flex-shrink: 0; }
   .back { color: var(--ink); background: var(--hx-accent); font-weight: 600; font-size: 12px; border-left: 0; }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
-  .xt { position: absolute; inset: 2px 3px; overflow: hidden; cursor: pointer; }
+  .body { cursor: pointer; }
+  .xt { position: absolute; inset: 2px 3px; overflow: hidden; pointer-events: none; }
   .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
   .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; display: grid; place-items: center; }
 </style>

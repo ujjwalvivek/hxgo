@@ -71,7 +71,8 @@
 
   <div class="body">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="xt" class:vis={showRaw} bind:this={xel} onclick={tapType}></div>
+    {#if showRaw}<div class="tapz" data-testid="term-tap" onpointerdown={keep} onclick={tapType}></div>{/if}
+    <div class="xt" class:vis={showRaw} bind:this={xel}></div>
     {#if !showRaw}
       <div class="blocks" bind:this={list}>
         {#if !view.length}<div class="dim hint">{term.conn === 'open' ? 'commands you run show up here as blocks' : 'connecting to the shell…'}</div>{/if}
@@ -123,7 +124,8 @@
   .menu button.on { font-weight: 600; background: var(--hx-panel); border-left-color: var(--hx-accent); }
   .mrow { display: flex; border-top: 1px solid var(--hx-border); } .mrow button { flex: 1; justify-content: center; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); border-left: 1px solid var(--hx-border); }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-  .xt { position: absolute; inset: 2px 9px; visibility: hidden; overflow: hidden; cursor: pointer; }
+  .xt { position: absolute; inset: 2px 9px; visibility: hidden; overflow: hidden; pointer-events: none; }
+  .tapz { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
   .xt.vis { visibility: visible; }
   .blocks { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 3px 2px; display: flex; flex-direction: column; gap: 6px; }
   .hint { padding: 12px 4px; }
