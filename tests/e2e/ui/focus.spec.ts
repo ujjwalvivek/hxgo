@@ -1,0 +1,53 @@
+// Regression: on iOS, xterm grabbed focus on every tap so the keyboard flickered / typing went nowhere.
+// Taps on the agent / raw terminal screen must keep focus on the one hidden textarea, and keys must reach the pty.
+import type { Page } from '@playwright/test'
+import { expect, test } from '../lib/ui'
+
+/** Record text sent on /ws/pty sockets. */
+function ptySent(page: Page) {
+  const sent: string[] = []
+  page.on('websocket', (ws) => {
+    if (!ws.url().includes('/ws/pty')) return
+    ws.on('framesent', (f) => sent.push(typeof f.payload === 'string' ? f.payload : f.payload.toString()))
+  })
+  return sent
+}
+const inputFocused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'input')
+
+async function tapThriceKeepsFocus(page: Page, tapTarget: string, sent: string[], word: string) {
+  for (let i = 0; i < 3; i++) {
+    await page.getByTestId(tapTarget).tap()
+    await page.waitForTimeout(300)
+    expect(await inputFocused(page), `focus after tap ${i + 1} on ${tapTarget}`).toBe(true)
+  }
+  await page.keyboard.type(word)
+  await expect.poll(() => sent.join('').includes(word), { message: `${word} reached the pty` }).toBe(true)
+}
+
+test('agent: repeated taps keep the keyboard on the hidden input and keys reach the pty', async ({ page, app }) => {
+  const sent = ptySent(page)
+  await app.key('agent').tap()
+  await expect(app.agent.screen).toBeVisible()
+  await tapThriceKeepsFocus(page, 'agent-tap', sent, 'hxq')
+  await app.agent.close.tap()
+})
+
+test('terminal raw view: repeated taps keep focus and keys reach the pty', async ({ page, app }) => {
+  test.skip(process.platform !== 'win32', 'pwsh over ConPTY: Windows only')
+  const sent = ptySent(page)
+  await app.key('term').tap()
+  await expect(app.term.panel).toBeVisible()
+  await app.term.panel.getByRole('button', { name: /raw/i }).tap()
+  await tapThriceKeepsFocus(page, 'term-tap', sent, 'hxr')
+  await app.term.close.tap()
+})
+
+test('git commit message keeps focus after one tap', async ({ page, app, ed }) => {
+  await ed.open('gamma/a.txt')
+  await app.key('files').tap()
+  await app.files.tabGit.tap()
+  await app.git.message.tap()
+  await expect(app.git.message).toBeFocused()
+  await page.waitForTimeout(1000)
+  await expect(app.git.message).toBeFocused()
+})

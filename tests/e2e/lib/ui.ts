@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { Edit } from './edit'
-import { BASE } from './env'
+import { BASE, hfetch } from './env'
 import { sel } from './sel'
 import { expect, test as base } from './test'
 
@@ -12,8 +12,12 @@ export { expect }
  */
 export const test = base.extend<{ app: ReturnType<typeof sel> }>({
   app: async ({ page }, use) => {
+    // UI state persists server-side: start every test from a clean slate
+    await hfetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })
     await page.goto(BASE() + '/')
     const s = sel(page)
+    // one device at a time: if the previous test's page still holds the slot, take it over
+    if (await s.elsewhere.isVisible({ timeout: 1500 }).catch(() => false)) await s.takeOver.tap()
     await expect(s.conn).toHaveAttribute('data-state', 'open', { timeout: 10_000 })
     await expect(s.editor).toBeVisible()
     await use(s)

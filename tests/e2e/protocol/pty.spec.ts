@@ -108,6 +108,8 @@ test('reattaching to an id replays output and keeps state', async () => {
   const q = await Pty.open(id, 'alpha')
   try {
     await q.waitFor('marker-4410', 0, 5000)
+    // after reattach + resize PSReadLine redraws the prompt and can swallow a key typed mid-redraw
+    await q.settle()
     const r = await q.run('Write-Output $e2eVar')
     expect(r.text).toContain('kept-7731')
   } finally { q.close() }

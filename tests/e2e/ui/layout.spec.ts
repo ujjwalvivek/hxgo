@@ -21,13 +21,15 @@ test('no contenteditable anywhere; hidden input is 16px so iOS does not zoom', a
 })
 
 test('every pad key is present, inside the screen, and thumb-sized', async ({ app }) => {
+  // dense layout (user's call): grid keys >= 36x36, top row >= 30 tall
+  const top = new Set<string>(PAD.top.map(([, c]) => c))
   for (const [label, cmd] of [...PAD.top, ...PAD.move, ...PAD.act]) {
     const k = app.key(cmd)
     await expect(k, `${label} (${cmd})`).toBeVisible()
     await expect(k, `${label} in viewport`).toBeInViewport({ ratio: 1 })
     const b = (await k.boundingBox())!
-    expect(b.height, `${label} height`).toBeGreaterThanOrEqual(40)
-    expect(b.width, `${label} width`).toBeGreaterThanOrEqual(40)
+    expect(b.height, `${label} height`).toBeGreaterThanOrEqual(top.has(cmd) ? 30 : 36)
+    expect(b.width, `${label} width`).toBeGreaterThanOrEqual(36)
   }
 })
 

@@ -34,6 +34,8 @@ export async function waitUp(url: string, ms = 30_000, proc?: ChildProcess) {
 /** Spawn an hxgo with the given env on top of the suite defaults. Used by global setup and the auth spec. */
 export function startServer(port: number, root: string, extra: Record<string, string> = {}, logName = 'server.log') {
   const bin = findBinary()
+  // hxgo keeps saved state (terminals to restore, UI state) in HXGO_DATA: never let tests touch the real one
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hxgo-e2e-data-'))
   const state = path.join(REPO, 'tests', 'e2e', '.state')
   fs.mkdirSync(state, { recursive: true })
   const log = fs.openSync(path.join(state, logName), 'w')
@@ -47,6 +49,7 @@ export function startServer(port: number, root: string, extra: Record<string, st
       HXGO_WEB: process.env.HXGO_WEB ?? path.join(REPO, 'web', 'dist'),
       HXGO_RUNTIME: process.env.HXGO_RUNTIME ?? path.join(REPO, 'server', 'runtime'),
       HXGO_OPENCODE_PORT: process.env.HXGO_OPENCODE_PORT ?? '4199',
+      HXGO_DATA: data,
       RUST_LOG: process.env.RUST_LOG ?? 'info',
       ...extra,
     },

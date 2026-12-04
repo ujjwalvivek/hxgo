@@ -117,7 +117,14 @@ test.describe('tailscale identity gate', () => {
     const s = startServer(8797, tmp, { HXGO_DEV: '0', HXGO_ALLOW: 'Vivi@Example.com, other@x.y' }, 'server-allow.log')
     servers.push(s)
     await waitUp(s.url, 30_000, s.proc)
-    expect((await fetch(s.url + '/api/projects', { headers: { ...H, 'tailscale-user-login': 'vivi@example.com' } })).status).toBe(200)
-    expect((await fetch(s.url + '/api/projects', { headers: { ...H, 'tailscale-user-login': 'intruder@evil.com' } })).status).toBe(403)
+    // the listener can reset the very first connections while it starts up: retry briefly
+    const get = async (login: string) => {
+      for (let i = 0; ; i++) {
+        try { return (await fetch(s.url + '/api/projects', { headers: { ...H, 'tailscale-user-login': login } })).status }
+        catch (e) { if (i >= 5) throw e; await new Promise((r) => setTimeout(r, 300)) }
+      }
+    }
+    expect(await get('vivi@example.com')).toBe(200)
+    expect(await get('intruder@evil.com')).toBe(403)
   })
 })

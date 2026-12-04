@@ -87,11 +87,22 @@ test.describe('files panel', () => {
   })
 })
 
+/** Make sure the Git tab shows `project` (it has a repo picker). */
+async function gitRepo(app: any, project: string) {
+  await expect(app.git.repo).toBeVisible()
+  if (!(await app.git.repo.innerText()).includes(project)) {
+    await app.git.repo.tap()
+    await app.git.repoItem(project).first().tap()
+  }
+  await expect(app.git.repo).toContainText(project)
+}
+
 test.describe('git panel', () => {
   test('branch, ahead/behind, changed files with counts', async ({ app, ed }) => {
     await show(ed, app, 'alpha/src/lib.rs')
     await app.key('files').tap()
     await app.files.tabGit.tap()
+    await gitRepo(app, 'alpha')
     await expect(app.git.branch).toContainText('main')
     await expect(app.git.ahead).toHaveText(/0/)
     await expect(app.git.behind).toHaveText(/0/)
@@ -108,6 +119,7 @@ test.describe('git panel', () => {
     await show(ed, app, 'alpha/src/lib.rs')
     await app.key('files').tap()
     await app.files.tabGit.tap()
+    await gitRepo(app, 'alpha')
     try {
       await app.git.stage('src/main.rs').tap()
       await expect(app.git.stage('src/main.rs')).toHaveAttribute('aria-pressed', 'true')
@@ -125,6 +137,7 @@ test.describe('git panel', () => {
     await show(ed, app, 'gamma/a.txt')
     await app.key('files').tap()
     await app.files.tabGit.tap()
+    await gitRepo(app, 'gamma')
     await app.git.stage(name).tap()
     await app.git.message.tap()
     await page.keyboard.type(`ui commit ${name}`)
@@ -140,6 +153,7 @@ test.describe('git panel', () => {
     await show(ed, app, 'gamma/a.txt')
     await app.key('files').tap()
     await app.files.tabGit.tap()
+    await gitRepo(app, 'gamma')
     const name = `appear-${Date.now().toString(36)}.txt`
     writeDisk(`gamma/${name}`, 'x\n')
     await expect(app.git.file(name)).toBeVisible({ timeout: 5000 })
@@ -198,16 +212,26 @@ test.describe('terminal', () => {
 })
 
 test.describe('agent', () => {
-  test('opens full screen with a prompt and closes again', async ({ page, app }) => {
+  test('opens full screen with the opencode screen, zoom controls, and closes again', async ({ page, app }) => {
     await app.key('agent').tap()
     await expect(app.agent.panel).toBeVisible()
-    const vp = page.viewportSize()!
-    const b = (await app.agent.panel.boundingBox())!
-    expect(b.width).toBeGreaterThanOrEqual(vp.width - 1)
-    await expect(app.agent.prompt).toBeVisible()
+    await expect.poll(async () => (await app.agent.panel.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(page.viewportSize()!.width - 1)
+    await expect(app.agent.screen).toBeVisible()
+    for (const b of [app.agent.zoomIn, app.agent.zoomOut, app.agent.restart, app.agent.close]) await expect(b).toBeInViewport({ ratio: 1 })
     await expect.poll(() => padBlocked(page)).toBe(true) // after the slide-in
     await app.agent.close.tap()
     await expect(app.agent.panel).toBeHidden()
     await expect(app.pad).toBeVisible()
+  })
+
+  test('agent screen connects to the opencode pty', async ({ page, app }) => {
+    const urls: string[] = []
+    page.on('websocket', (ws) => urls.push(ws.url()))
+    await app.key('agent').tap()
+    await expect(app.agent.screen).toBeVisible()
+    await expect.poll(() => urls.some((u) => u.includes('/ws/pty') && u.includes('kind=opencode'))).toBe(true)
+    await app.agent.screen.tap()
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toMatch(/TEXTAREA|INPUT/)
+    await app.agent.close.tap()
   })
 })

@@ -5,7 +5,7 @@ Playwright suite for hxgo, in two parts:
 - **protocol/**: talks to the server directly (WebSocket + HTTP) and checks it against `PROTOCOL.md`:
   `/ws/edit` (frames, every `cmd` name, `:` commands, UTF-16 columns, highlight classes, git diff gutter,
   disk reloads, acks), `/api` files/find/tree/git, `/ws/events`, `/ws/pty` with OSC 133 marks,
-  static serving and the Tailscale identity gate, and (opt-in) the `/agent` opencode proxy.
+  static serving and the Tailscale identity gate, and (opt-in) the opencode agent pty (`/ws/pty?kind=opencode`).
 - **ui/**: the PWA in WebKit at iPhone SE (3rd gen), iPhone 15 and iPhone 15 Pro Max sizes with touch:
   layout rules, pad keys, tapping in code, insert mode, optimistic typing on a slow link, reconnects,
   Files/Git/Terminal/Agent panels.
@@ -35,13 +35,16 @@ Server output goes to `tests/e2e/.state/server.log`.
 | `HXGO_E2E_KEEP=1` | keep the temp fixture folder after the run |
 | `HXGO_E2E_BROWSER=chromium` | run the phone projects in Chromium instead of WebKit (stand-in where WebKit can't be installed) |
 | `HXGO_E2E_BROWSER_PATH` | browser executable to launch |
-| `HXGO_E2E_AGENT=1` | also test the opencode proxy (starts opencode) |
+| `HXGO_E2E_AGENT=1` | also test the opencode agent pty (starts opencode) |
+
+Each UI test resets UI state with `PUT /api/state {}` and takes over the single-device slot if a previous page still holds it.
+The suite's server gets its own temp `HXGO_DATA`, so your saved terminals and UI state are never touched.
 
 The editor is process-global, so everything runs in one worker, in order. Each editor test opens its own
 scratch file under `beta/t/`. Git commits only happen in `gamma`; `alpha`'s working tree is left as the fixture made it,
 because the diff-gutter tests depend on it.
 
-Clients follow the server's request guard: `X-Hxgo: 1` on every `/api` and `/agent` request and
+Clients follow the server's request guard: `X-Hxgo: 1` on every `/api` request and
 `Origin: http://127.0.0.1:<port>` on WebSocket upgrades (`lib/env.ts` `H`, `wsOpts`). `/ws/pty` output is binary frames,
 decoded as streaming UTF-8.
 
@@ -72,8 +75,14 @@ All selectors live in `lib/sel.ts`; rename there if the app uses different names
 | `git-file` | changed file row | `data-path` (project-relative, as `/api/git` gives it) |
 | `stage-toggle` | inside `git-file` | `aria-pressed` = true / false |
 | `commit-msg`, `commit`, `push`, `git-log-item` | Git tab | |
+| `git-repo`, `git-repo-item` | Git repo picker | |
+| `switcher`, `switch-q`, `switch-item` | quick switcher (space) | `switch-item` has `data-kind` = buffer / file / repo / command |
+| `pending` | status line | shown while edits wait > 1.2 s for an ack |
+| `elsewhere`, `take-over` | connected-elsewhere wall | `data-state` = busy / evicted |
+| `phone-only` | gate for non-touch / large screens (`?anysize` bypasses) | |
 | `panel-term`, `term-block`, `term-input`, `term-run`, `term-chip`, `term-close`, `term-ref` | Terminal | `term-block` has `data-status` = ok / err / running; `term-ref` is a tappable file:line link; `term-input` is a button that focuses `input` |
-| `panel-agent`, `agent-prompt`, `agent-send`, `agent-close` | Agent | |
+| `agent-tap`, `term-tap` | tap layers over the agent screen and raw terminal | taps must leave focus on `input` |
+| `panel-agent`, `agent-screen`, `agent-close`, `agent-zoom-in`, `agent-zoom-out`, `agent-restart` | Agent (opencode TUI in xterm over `/ws/pty?id=agent&kind=opencode`) | |
 
 Pad `data-cmd` values: b `move_prev_word_start`, k `move_line_up`, w `move_next_word_start`, h `move_char_left`,
 j `move_line_down`, l `move_char_right`, ⌥i `shrink_selection`, x `extend_line_below`, ⌥o `expand_selection`,

@@ -21,6 +21,9 @@ export const sel = (page: Page) => {
     keyrow: t('keyrow'),
     rowKey: (k: string) => page.locator(`[data-testid="keyrow"] [data-key=${JSON.stringify(k)}]`),
     cmdline: t('cmdline'),
+    pending: t('pending'),
+    elsewhere: t('elsewhere'), takeOver: t('take-over'), phoneOnly: t('phone-only'),
+    switcher: { panel: t('switcher'), q: t('switch-q'), item: (kind?: string) => kind ? page.locator(`[data-testid="switch-item"][data-kind="${kind}"]`) : t('switch-item') },
     searchline: t('searchline'),
     files: {
       panel: t('panel-files'), tabFiles: t('tab-files'), tabGit: t('tab-git'), close: t('panel-close'), scrim: t('scrim'),
@@ -35,12 +38,14 @@ export const sel = (page: Page) => {
       file: (p: string) => page.locator(`[data-testid="git-file"][data-path="${p}"]`),
       stage: (p: string) => page.locator(`[data-testid="git-file"][data-path="${p}"] [data-testid="stage-toggle"]`),
       message: t('commit-msg'), commit: t('commit'), push: t('push'), log: t('git-log-item'),
+      repo: t('git-repo'), repoItem: (name: string) => t('git-repo-item').filter({ hasText: name }),
     },
     term: {
       panel: t('panel-term'), blocks: t('term-block'), input: t('term-input'), run: t('term-run'),
       chips: t('term-chip'), close: t('term-close'),
     },
-    agent: { panel: t('panel-agent'), prompt: t('agent-prompt'), send: t('agent-send'), close: t('agent-close') },
+    agent: { panel: t('panel-agent'), screen: t('agent-screen'), close: t('agent-close'),
+      zoomIn: t('agent-zoom-in'), zoomOut: t('agent-zoom-out'), restart: t('agent-restart') },
   }
 }
 

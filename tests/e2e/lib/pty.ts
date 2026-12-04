@@ -33,8 +33,8 @@ export class Pty {
     ws.on('close', () => (this.closed = true))
   }
 
-  static async open(id: string, project?: string, size: [number, number] = [100, 30]) {
-    const q = new URLSearchParams({ id, ...(project ? { project } : {}) })
+  static async open(id: string, project?: string, size: [number, number] = [100, 30], extra: Record<string, string> = {}) {
+    const q = new URLSearchParams({ id, ...(project ? { project } : {}), ...extra })
     const ws = new WebSocket(`${wsBase()}/ws/pty?${q}`, wsOpts())
     await new Promise<void>((res, rej) => { ws.once('open', () => res()); ws.once('error', rej) })
     const p = new Pty(ws, id)
@@ -55,6 +55,17 @@ export class Pty {
       await new Promise((r) => setTimeout(r, 50))
     }
     throw new Error(`pty ${this.id}: no ${re} in ${JSON.stringify(plain(this.out.slice(since)).slice(-400))}`)
+  }
+
+  /** Wait until the shell has printed nothing for `quiet` ms (e.g. PSReadLine redrawing after reattach/resize). */
+  async settle(quiet = 500, ms = 8_000) {
+    const end = Date.now() + ms
+    let len = -1, since = Date.now()
+    while (Date.now() < end) {
+      if (this.out.length !== len) { len = this.out.length; since = Date.now() }
+      else if (Date.now() - since >= quiet) return
+      await new Promise((r) => setTimeout(r, 50))
+    }
   }
 
   /** First prompt is up (133;B seen). */
