@@ -34,6 +34,8 @@
     ['next sibling', 'A-n', run('select_next_sibling')], ['previous sibling', 'A-p', run('select_prev_sibling')],
     ['goto line start', '0', run('goto_line_start')], ['goto first char', '^', run('goto_first_nonwhitespace')], ['goto line end', '$', run('goto_line_end')],
     ['page up', 'C-b', run('page_up')], ['page down', 'C-f', run('page_down')], ['half page up', 'C-u', run('half_page_up')], ['half page down', 'C-d', run('half_page_down')],
+    ['next buffer', 'swipe left', () => editor.cycleBuffer(1)], ['previous buffer', 'swipe right', () => editor.cycleBuffer(-1)],
+    ['toggle haptics', '', () => { ui.haptics = !ui.haptics; app.say(`haptics ${ui.haptics ? 'on' : 'off'}`) }],
     ['hover docs', '', () => editor.cmd('hover')], ['goto definition', 'gd', run('goto_definition')],
     ['reload file', ':reload', () => editor.command('reload')], ['close buffer', ':bc', () => editor.command('bc')],
   ]

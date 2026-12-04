@@ -4,6 +4,7 @@
   import { app } from './lib/app.svelte.js'
   import { term, agentTerm } from './lib/term.svelte.js'
   import { ui } from './lib/ui.svelte.js'
+  import { tick, wireHaptics, setHaptics } from './lib/haptics.js'
   import { attach, focusKeyboard, blurKeyboard, setSink, getSink, keyboardFocused } from './lib/keyboard.js'
   import TopBar from './components/TopBar.svelte'
   import Code from './components/Code.svelte'
@@ -31,7 +32,7 @@
     const realInput = () => { const a = document.activeElement; return a && a !== ta && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') }
     const f = () => { vh = Math.round(vv ? vv.height : innerHeight); vtop = Math.round(vv ? vv.offsetTop : 0); if (scrollY && !realInput()) scrollTo(0, 0) }
     vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f); f()
-    ui.start(); editor.start(); app.start()
+    ui.start(); editor.start(); app.start(); wireHaptics()
   })
 
   let ta = $state()
@@ -74,6 +75,14 @@
     if (!s && m === 'normal' && getSink() === editorSink && keyboardFocused()) blurKeyboard()
     if (!s && getSink() !== switchSink) setSink(editorSink)
   })
+  // horizontal swipe on the code switches buffers; vertical moves are left to scrolling
+  let sx = 0, sy = 0, st = 0
+  function swStart(e) { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now() }
+  function swEnd(e) {
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy
+    if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.4) { tick(); editor.cycleBuffer(dx < 0 ? 1 : -1) }
+  }
+  $effect(() => setHaptics(ui.haptics))
   function codeTap() { if (mode === 'insert' && !app.sheet && !keyboardFocused()) focusKeyboard(editorSink) }
 
   let toastShown = $state(null)
@@ -86,7 +95,7 @@
   <TopBar />
   <div class="main">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="ed" onclick={codeTap}><Code /><Splash /><Hover /></div>
+    <div class="ed" onclick={codeTap} ontouchstart={swStart} ontouchend={swEnd}><Code /><Splash /><Hover /></div>
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->

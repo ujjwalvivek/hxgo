@@ -226,7 +226,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/git/stage' || p === '/api/git/unstage') { const b = await body(req); for (const f of git.files) if (b.paths.includes(f.path)) f.staged = p.endsWith('/stage'); return json(res, { ok: true }) }
   if (p === '/api/git/commit') { const b = await body(req); git.log.unshift({ hash: Math.random().toString(16).slice(2, 9), subject: b.message, when: 'now' }); git.files = git.files.filter((f) => !f.staged); git.ahead++; return json(res, { hash: git.log[0].hash }) }
   if (p.startsWith('/api/git/')) return json(res, { ok: true, output: 'Everything up-to-date' })
-  if (p === '/api/buffers') return json(res, { items: [{ id: 1, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, current: true }, { id: 2, path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', project: 'notes-cli', modified: false, current: false }] })
+  if (p === '/api/buffers') return json(res, { items: [{ id: 1, path: 'notes-cli/src/main.rs', name: 'main.rs', project: 'notes-cli', modified: ed.modified, current: ed.path === 'notes-cli/src/main.rs' }, { id: 2, path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', project: 'notes-cli', modified: false, current: ed.path === 'notes-cli/Cargo.toml' }] })
   if (p === '/api/switch') {
     const b = await body(req), q = (b.q || '').toLowerCase()
     const fz = (f) => { const idx = []; let j = 0; for (let i = 0; i < f.length && j < q.length; i++) if (f[i].toLowerCase() === q[j]) { idx.push(i); j++ } return j === q.length ? idx : null }

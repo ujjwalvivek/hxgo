@@ -1,7 +1,7 @@
 // /ws/edit client. The server owns the editor; we draw its frames. Typing is echoed
 // locally right away (single cursor, insert mode) and replayed on top of every frame
 // until the server acks it. Unacked input survives sleeps, reconnects and reloads.
-import { rsock, clientId, gate } from './api.js'
+import { rsock, clientId, gate, api } from './api.js'
 
 const LS = localStorage
 
@@ -98,6 +98,17 @@ class Editor {
   scroll(top) { this.send({ t: 'scroll', top: Math.max(0, top) }) }
   search(pattern, backwards = false) { this.send({ t: 'search', pattern, backwards }) }
   command(line) { this.send({ t: 'command', line }) }
+  /** swipe: next (+1) or previous (-1) open buffer, wrapping */
+  async cycleBuffer(dir) {
+    let items = []
+    try { const r = await api('/api/buffers'); items = Array.isArray(r) ? r : r?.items || [] } catch {}
+    if (items.length < 2) { this.msg = { level: 'info', text: items.length ? 'only one buffer open' : 'no buffers', at: Date.now() }; return }
+    const path = this.view?.doc?.path
+    let i = items.findIndex((b) => b.current); if (i < 0) i = items.findIndex((b) => b.path === path)
+    const n = (Math.max(0, i) + dir + items.length) % items.length, b = items[n]
+    if (b.id != null) this.send({ t: 'switch', id: b.id }); else this.open(b.path)
+    this.msg = { level: 'info', text: `buffer ${n + 1}/${items.length} · ${b.name || (b.path || '').split('/').pop()}`, at: Date.now() }
+  }
   listBuffers() { this.buffers = null; this.send({ t: 'buffers' }) }
   send(m) { if (!this.sock?.send(m)) this.msg = { level: 'warn', text: 'offline, reconnecting', at: Date.now() } }
   resize(rows, cols) {

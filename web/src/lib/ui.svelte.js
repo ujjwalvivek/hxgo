@@ -13,13 +13,14 @@ class UI {
   commitMsg = $state('')
   started = $state(false)       // a session exists: skip the start screen
   hist = $state.raw({})         // terminal history per project
+  haptics = $state(true)        // tick on key taps
   loaded = $state(false)
   #t = 0
 
   snapshot() {
     return {
       sheet: app.sheet, tab: app.tab, gitRepo: app.gitRepo, picked: app.picked,
-      expanded: this.expanded, query: this.query, commitMsg: this.commitMsg, started: this.started, hist: this.hist,
+      haptics: this.haptics, expanded: this.expanded, query: this.query, commitMsg: this.commitMsg, started: this.started, hist: this.hist,
       shell: term.id, termFont: term.fontSize, termRaw: term.raw, agentFont: agentTerm.fontSize,
     }
   }
@@ -34,6 +35,7 @@ class UI {
     if (typeof s.query === 'string') this.query = s.query
     if (typeof s.commitMsg === 'string') this.commitMsg = s.commitMsg
     if (s.started) this.started = true
+    if ('haptics' in s) this.haptics = s.haptics !== false
     if (s.hist && typeof s.hist === 'object') this.hist = s.hist
     if (s.shell && !term.started) term.id = String(s.shell)
     if (s.termFont) term.setFont(s.termFont)
