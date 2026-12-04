@@ -71,6 +71,8 @@ pub struct Shell {
     cwd: Mutex<PathBuf>,
     /// Output arrived since the scrollback was last saved to disk.
     dirty: AtomicBool,
+    /// A client attached before: its terminal answered the queries in the replay buffer.
+    attached: AtomicBool,
 }
 
 /// What's saved so terminals come back after hxgo restarts (`<data>/terminals.json`).
@@ -150,7 +152,7 @@ impl Shells {
         };
         for sh in &shells {
             if sh.dirty.swap(false, Ordering::SeqCst) {
-                let (data, _) = sh.attach();
+                let (data, _) = sh.attach(false);
                 let _ = write_atomic(&self.dir.join(format!("{}.log", sh.id)), &data);
             }
         }
@@ -255,10 +257,12 @@ impl Shells {
             writer: Mutex::new(writer),
             master: Mutex::new(pty.master),
             killer: Mutex::new(killer),
-            buf: Mutex::new(VecDeque::from(preload)),
+            // scrollback from before a restart: its queries were answered long ago
+            buf: Mutex::new(VecDeque::from(strip_queries(&preload))),
             tx,
             cwd: Mutex::new(cwd.clone()),
             dirty: AtomicBool::new(true),
+            attached: AtomicBool::new(false),
         });
 
         let r = sh.clone();
@@ -310,11 +314,15 @@ impl Shell {
         }
     }
 
-    fn attach(&self) -> (Vec<u8>, broadcast::Receiver<Out>) {
+    /// Replay buffer and a live receiver. `client`: a terminal is attaching (not a save).
+    fn attach(&self, client: bool) -> (Vec<u8>, broadcast::Receiver<Out>) {
         let buf = self.buf.lock().unwrap();
         let rx = self.tx.subscribe();
         let (a, b) = buf.as_slices();
-        (strip_queries(&[a, b].concat()), rx)
+        let data = [a, b].concat();
+        // The first client must see ConPTY's startup cursor query (it waits for the answer);
+        // later ones would answer it again.
+        if client && self.attached.swap(true, Ordering::SeqCst) { (strip_queries(&data), rx) } else { (data, rx) }
     }
 
     fn write(&self, data: &[u8]) {
@@ -444,7 +452,7 @@ struct ClientMsg {
 /// Output goes out as binary frames (raw bytes; xterm takes Uint8Array), so multibyte
 /// characters split across reads are never mangled.
 async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
-    let (replay, mut rx) = sh.attach();
+    let (replay, mut rx) = sh.attach(true);
     if !replay.is_empty() && sock.send(Message::Binary(replay.into())).await.is_err() {
         return;
     }
@@ -518,8 +526,8 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
 }
 
 /// Terminal queries (cursor position, device attributes, status) in replayed output would be
-/// answered a second time by the reattaching terminal, and the stray reply eats the first key
-/// typed next. Only live output may ask.
+/// answered a second time by a reattaching terminal, and the stray reply eats the first key
+/// typed next. Stripped from every replay but the first.
 fn strip_queries(data: &[u8]) -> Vec<u8> {
     const Q: [&[u8]; 6] = [b"\x1b[6n", b"\x1b[5n", b"\x1b[c", b"\x1b[0c", b"\x1b[>c", b"\x1b[>0c"];
     let mut out = Vec::with_capacity(data.len());
@@ -597,7 +605,7 @@ mod tests {
         sh.write("echo hx\u{e9}go-ok\n".as_bytes());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
-            let (replay, _) = sh.attach();
+            let (replay, _) = sh.attach(false);
             if String::from_utf8_lossy(&replay).contains("hx\u{e9}go-ok\r\n") || String::from_utf8_lossy(&replay).contains("hx\u{e9}go-ok\n") {
                 break;
             }
@@ -614,7 +622,7 @@ mod tests {
         let shells2 = Arc::new(Shells::new(ctx2, &base.join("data")));
         shells2.restore_and_persist();
         let back = shells2.map.lock().unwrap().get("t1").cloned().expect("restored");
-        let (replay, _) = back.attach();
+        let (replay, _) = back.attach(false);
         assert!(String::from_utf8_lossy(&replay).contains("hxgo restarted"));
         back.kill();
         sh.kill();
