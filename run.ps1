@@ -83,3 +83,4 @@ foreach ($c in @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorActio
 
 Step "hxgo on http://127.0.0.1:$Port  (projects: $Root)"
 & "$PSScriptRoot\server\target\release\hxgo.exe"
+exit $LASTEXITCODE   # non-zero lets the autostart task restart hxgo
