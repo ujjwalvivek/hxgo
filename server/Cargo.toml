@@ -31,6 +31,12 @@ tower-http = { version = "0.6", features = ["fs", "compression-gzip", "set-heade
 hxgo-common.workspace = true
 hxgo-editor = { path = "editor" }
 hxgo-services = { path = "services" }
+rust-embed = { version = "8", features = ["mime-guess"], optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[features]
+# Release build: web/dist and runtime.zip (grammars + queries) go into the exe. See .github/workflows/release.yml.
+embed = ["dep:rust-embed", "dep:zip"]
 
 [profile.release]
 opt-level = 3

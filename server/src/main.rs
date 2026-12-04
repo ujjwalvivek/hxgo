@@ -9,6 +9,9 @@ use axum::{
 };
 use hxgo_common::{Config, Ctx};
 use std::{net::SocketAddr, path::PathBuf};
+#[cfg(feature = "embed")]
+mod embed;
+
 use tower_http::{
     compression::CompressionLayer,
     services::{ServeDir, ServeFile},
@@ -26,11 +29,23 @@ fn config() -> Config {
     let root = dunce(root);
     Config {
         root,
-        runtime: dunce(env_path("HXGO_RUNTIME", PathBuf::from("server/runtime"))),
+        runtime: dunce(runtime_dir()),
         web: env_path("HXGO_WEB", PathBuf::from("web/dist")),
         dev: std::env::var("HXGO_DEV").map(|v| v == "1").unwrap_or(false),
         opencode_port: std::env::var("HXGO_OPENCODE_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096),
     }
+}
+
+/// HXGO_RUNTIME, else the runtime built into a release exe, else ./server/runtime (repo checkout).
+fn runtime_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("HXGO_RUNTIME") {
+        return PathBuf::from(p);
+    }
+    #[cfg(feature = "embed")]
+    if let Some(p) = embed::runtime() {
+        return p;
+    }
+    PathBuf::from("server/runtime")
 }
 
 /// Canonicalize without the \\?\ prefix Windows adds.
@@ -73,14 +88,21 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(root = %cfg.root.display(), runtime = %cfg.runtime.display(), dev = cfg.dev, "hxgo config");
     let ctx = Ctx::new(cfg.clone());
 
-    let index = cfg.web.join("index.html");
-    let static_files = ServeDir::new(&cfg.web).fallback(ServeFile::new(&index));
-
     let app = Router::new()
         .route("/api/whoami", get(whoami))
         .merge(hxgo_editor::router(ctx.clone()))
-        .merge(hxgo_services::router(ctx.clone()))
-        .fallback_service(static_files)
+        .merge(hxgo_services::router(ctx.clone()));
+    // The web app: HXGO_WEB on disk if set (dev), else the copy built into a release exe.
+    let on_disk = std::env::var_os("HXGO_WEB").is_some() || cfg!(not(feature = "embed"));
+    let app = if on_disk {
+        let index = cfg.web.join("index.html");
+        app.fallback_service(ServeDir::new(&cfg.web).fallback(ServeFile::new(&index)))
+    } else {
+        #[cfg(feature = "embed")]
+        let app = app.fallback(embed::web);
+        app
+    };
+    let app = app
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
         .layer(CompressionLayer::new())
         .layer(middleware::from_fn_with_state(ctx.clone(), auth))

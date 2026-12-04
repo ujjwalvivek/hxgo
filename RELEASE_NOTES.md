@@ -1,0 +1,42 @@
+# hxgo
+
+A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
+
+## Prerequisites (on the PC)
+- Windows 10/11, [PowerShell 7](https://aka.ms/powershell), [Git](https://git-scm.com)
+- [Tailscale](https://tailscale.com/download) on the PC and the phone, same tailnet, with MagicDNS and HTTPS certificates turned on in the admin console
+- Optional: [opencode](https://opencode.ai) for the Agent tab, and language servers (rust-analyzer, typescript-language-server, pyright, marksman...) on PATH
+
+## Run it
+1. Download `hxgo.exe` to e.g. `C:\Users\<you>\hxgo\`.
+2. In pwsh:
+   ```powershell
+   tailscale serve --bg --https=443 http://127.0.0.1:8787   # once; it persists
+   C:\Users\<you>\hxgo\hxgo.exe
+   ```
+3. On the iPhone, open `https://<pc-name>.<tailnet>.ts.net` in Safari, then Share → Add to Home Screen.
+
+Settings (environment variables, all optional):
+- `HXGO_ROOT`: projects folder (default `%USERPROFILE%\.devlogs`; each subfolder is a project)
+- `HXGO_HOSTS`: extra hostnames or the Tailscale IP to answer to (default: the `*.ts.net` name and localhost)
+- `HXGO_PORT`: default 8787
+
+## Start at logon
+Put `install-autostart.ps1` and `uninstall-autostart.ps1` next to a repo checkout's `tools/` folder, or register the exe directly:
+```powershell
+$exe = "$HOME\hxgo\hxgo.exe"
+$a = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
+$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries
+Register-ScheduledTask hxgo -Action $a -Trigger $t -Settings $s -Force; Start-ScheduledTask hxgo
+```
+Remove it with `Unregister-ScheduledTask hxgo -Confirm:$false; Stop-Process -Name hxgo`.
+
+## Logs and data
+Started from a terminal, logs go to that terminal. Saved terminals, UI state and the unpacked runtime are in `%LOCALAPPDATA%\hxgo`.
+
+## Update
+Stop hxgo (`Stop-ScheduledTask hxgo` or Ctrl+C), replace `hxgo.exe`, then start it again.
+
+## Uninstall
+Remove the scheduled task (above), run `tailscale serve reset`, then delete `hxgo.exe` and `%LOCALAPPDATA%\hxgo`.
