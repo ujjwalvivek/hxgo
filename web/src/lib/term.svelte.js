@@ -16,6 +16,9 @@ const THEME = {
 }
 const KEYS = { Backspace: '\x7f', Enter: '\r', Tab: '\t', Escape: '\x1b', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~' }
 
+/** Output lines kept per finished command block. */
+const MAX_LINES = 3000
+
 // VS Code 633;E escaping: \\ -> \, \xHH -> char
 const unesc = (s) => s.replace(/\\(\\|x([0-9a-fA-F]{2}))/g, (_, a, h) => (h ? String.fromCharCode(parseInt(h, 16)) : '\\'))
 
@@ -134,6 +137,8 @@ class Term {
     else if (kind === 'C') {
       const cmd = this.pendingCmd ?? ''
       this.pendingCmd = null
+      // clear / cls wipe the screen and its scrollback: start the block list over too
+      if (/^\s*(clear|cls|clear-host)\s*$/i.test(cmd)) { this.blocks = []; this.remember(cmd.trim()); return }
       const b = { id: Math.random(), cmd, cwd: this.cwd, start: t.registerMarker(0), end: null, exit: null, t0: now, t1: 0, open: false }
       this.blocks = [...this.blocks.slice(-199), b]
       if (cmd) this.remember(cmd)
@@ -141,10 +146,17 @@ class Term {
       if (last && last.exit == null) { const code = d.split(';')[1]; this.finish(last, code === undefined || code === '' ? 0 : Number(code)) }
     }
   }
-  finish(b, code) { b.exit = code ?? 0; b.end = this.term.registerMarker(0); b.t1 = performance.now(); this.blocks = [...this.blocks] }
+  finish(b, code) {
+    // Keep the output as text now. Read back from the screen later, a block went wrong as soon as
+    // the screen changed under it: clear wiped it ("scrolled out of history") and line markers
+    // shifted onto a later command's output.
+    b.out = this.lines(b).slice(-MAX_LINES)
+    b.exit = code ?? 0; b.end = this.term.registerMarker(0); b.t1 = performance.now(); this.blocks = [...this.blocks]
+  }
 
   /** Text lines of a block's output, wrapped lines joined back together. */
   lines(b) {
+    if (b.out) return b.out
     const buf = this.term?.buffer.normal
     if (!buf || !b.start || b.start.isDisposed || b.start.line < 0) return ['(scrolled out of history)']
     let from = b.start.line

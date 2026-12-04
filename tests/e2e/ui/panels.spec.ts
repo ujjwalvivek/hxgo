@@ -221,6 +221,23 @@ test.describe('terminal', () => {
     await expect(block.locator('pre')).toContainText(/(^|\s)lib\.rs(\s|$)/)
   })
 
+  test('each block keeps its own output; cls starts the list over', async ({ page, app }) => {
+    await app.key('term').tap()
+    await app.term.input.tap()
+    const run = async (cmd: string) => {
+      await page.keyboard.type(cmd); await page.keyboard.press('Enter')
+      await expect(app.term.blocks.filter({ hasText: cmd }).last()).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
+    }
+    await run('Write-Output blk-aaa')
+    await run('Write-Output blk-bbb')
+    const a = app.term.blocks.filter({ hasText: 'Write-Output blk-aaa' }).last()
+    await expect(a.locator('pre')).toHaveText('blk-aaa')
+    await page.keyboard.type('cls'); await page.keyboard.press('Enter')
+    await expect(app.term.blocks.filter({ hasText: 'blk-aaa' })).toHaveCount(0)
+    await run('Write-Output blk-ccc')
+    await expect(app.term.blocks.filter({ hasText: 'Write-Output blk-ccc' }).last().locator('pre')).toHaveText('blk-ccc')
+  })
+
   test('closing returns to the editor with the pad', async ({ app }) => {
     await app.key('term').tap()
     await app.term.close.tap()

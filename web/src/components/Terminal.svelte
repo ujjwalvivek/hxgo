@@ -31,7 +31,8 @@
   const running = $derived(term.blocks.at(-1)?.exit == null && term.blocks.length > 0)
 
   // stay pinned to the bottom as output arrives
-  $effect(() => { view; prompt; if (list && !showRaw) queueMicrotask(() => (list.scrollTop = list.scrollHeight)) })
+  // (after layout: a microtask ran before the new block had its height, leaving the last lines cut off)
+  $effect(() => { view; prompt; if (list && !showRaw) requestAnimationFrame(() => requestAnimationFrame(() => list && (list.scrollTop = list.scrollHeight))) })
 
   const dur = (b) => { const ms = (b.t1 || now) - b.t0; return ms < 5 ? '' : ms < 1000 ? `${Math.round(ms)}ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` }
   const ERR = /error|fail|panic|exception|traceback|not found|denied|✗|\bE\d{4}\b/i
@@ -87,7 +88,7 @@
               {:else if v.fails}<span class="no"><Icon n="times" />exit {v.b.exit}{dur(v.b) ? ` · ${dur(v.b)}` : ''}</span>
               {:else}<span class="ok"><Icon n="check" />{dur(v.b)}</span>{/if}
             </button>
-            {#if p.show.length}<pre class="out">{p.show.join('\n')}</pre>{/if}
+            {#if p.show.length}<pre class="out" style="font-size:{term.fontSize}px">{p.show.join('\n')}</pre>{/if}
             {#if p.folded > 0}<button class="fold" onpointerdown={keep} onclick={() => toggle(v.b)}>{v.b.open ? 'fold' : `+${p.folded} lines`}</button>{/if}
             {#each v.refs as r}<button data-testid="term-ref" class="ref" onclick={() => openRef(r)}><Icon n={fileIcon(r.w)[0]} />{r.w.split('/').slice(1).join('/')}:{r.line}{r.col ? `:${r.col}` : ''}<span class="go">open</span></button>{/each}
           </div>
@@ -126,7 +127,9 @@
   .menu button.on { font-weight: 600; background: var(--hx-panel); border-left-color: var(--hx-accent); }
   .mrow { display: flex; border-top: 1px solid var(--hx-border); } .mrow button { flex: 1; justify-content: center; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); border-left: 1px solid var(--hx-border); }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-  .xt { position: absolute; inset: 2px 9px; visibility: hidden; overflow: hidden; pointer-events: none; }
+  /* same text width as a block's output (blocks 3px + rail 2px + out 6px on the left, 3px + 6px on
+     the right), so a line that fills the shell's width fits the block too and box tables stay whole */
+  .xt { position: absolute; inset: 2px 9px 2px 11px; visibility: hidden; overflow: hidden; pointer-events: none; }
   .tapz { position: absolute; inset: 0; z-index: 1; cursor: pointer; }
   .xt.vis { visibility: visible; }
   .blocks { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 3px 2px; display: flex; flex-direction: column; gap: 6px; }
