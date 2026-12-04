@@ -61,6 +61,9 @@ class Term {
     const ro = new ResizeObserver(() => this.refit())
     ro.observe(el)
     this.refit()
+    // the cell width is measured when xterm opens; measured before the mono font loads,
+    // the column count is off and the shell wraps at the wrong place
+    document.fonts?.ready.then(() => { const o = this.term?.options; if (!o) return; const f = o.fontFamily; o.fontFamily = 'monospace'; o.fontFamily = f; this.refit() })
     return () => ro.disconnect()
   }
 

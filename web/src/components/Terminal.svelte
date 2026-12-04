@@ -39,7 +39,9 @@
     if (v.b.open || v.lines.length <= 5) return { show: v.lines, folded: 0 }
     if (v.b.exit == null) return { show: v.lines.slice(-8), folded: v.lines.length - 8 }
     if (v.fails) { const e = v.lines.filter((l) => ERR.test(l)).slice(0, 4); return { show: e.length ? e : v.lines.slice(-3), folded: v.lines.length - (e.length || 3) } }
-    return { show: v.lines.slice(-2), folded: v.lines.length - 2 }
+    // a finished command shows its output whole when it's short (ls, git status), else the tail
+    if (v.lines.length <= 16) return { show: v.lines, folded: 0 }
+    return { show: v.lines.slice(-8), folded: v.lines.length - 8 }
   }
   const toggle = (b) => { b.open = !b.open; term.blocks = [...term.blocks] }
   const openRef = (r) => app.openFile(r.w, r.line - 1, r.col)

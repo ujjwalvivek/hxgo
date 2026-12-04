@@ -210,6 +210,17 @@ test.describe('terminal', () => {
     await expect(app.status.pos).toHaveText(/^2:5$/)
   })
 
+  test('ls keeps each name whole at phone width', async ({ page, app }) => {
+    await app.key('term').tap()
+    await app.term.input.tap()
+    await page.keyboard.type(`Set-Location '${disk('alpha')}'; Get-ChildItem src`)
+    await page.keyboard.press('Enter')
+    const block = app.term.blocks.filter({ hasText: 'Get-ChildItem src' }).last()
+    await expect(block).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
+    // the stock table starts names past column 50 and wraps them at a phone's ~55 columns
+    await expect(block.locator('pre')).toContainText(/(^|\s)lib\.rs(\s|$)/)
+  })
+
   test('closing returns to the editor with the pad', async ({ app }) => {
     await app.key('term').tap()
     await app.term.close.tap()
