@@ -62,6 +62,8 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"replace","pattern":"foo","with":"bar","all":false,"seq":N}` | **literal**, case-sensitive replace. `all:false`: the match under the primary selection (else the next one after it, wrapping), then selects the following match. `all:true`: every match in the buffer, one undo step. `seq` counts like `input`. Reply `msg` info "replaced N" (warn "no matches"). |
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
+| `{"t":"register"}` | ask for the yank register (reply `{"t":"register","text":"…"}`, selections joined by newlines); the phone copies it to its clipboard after `y`. |
+| `{"t":"set_register","text":"…"}` | fill the yank register from the phone's clipboard; `paste_after` / `paste_before` then paste it. |
 | `{"t":"switch","id":N}` | switch to an open buffer by `doc.id` (quick switcher; works for scratch buffers). |
 | `{"t":"complete"}` | ask the language server for completions at the primary cursor (reply `completion`). |
 | `{"t":"complete_accept","index":I,"seq":N}` | insert item `I` of the last `completion` reply (replaces the typed prefix `from..to`). `seq` counts like `input`. |
