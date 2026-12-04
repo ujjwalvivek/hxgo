@@ -58,7 +58,8 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"key","seq":N,"key":"Backspace"}` | insert mode special key: `Backspace` `Delete` `Enter` `Tab` `Left` `Right` `Up` `Down` `Home` `End`. |
 | `{"t":"tap","line":L,"col":C}` | put the cursor at that spot (collapses to one cursor). In insert mode stays in insert. |
 | `{"t":"scroll","top":L}` | client wants this first visible line (used when wrapping pushed the cursor off screen). |
-| `{"t":"search","pattern":"re","backwards":false}` | regex search from cursor, select the match; pattern is remembered for `search_next`. |
+| `{"t":"search","pattern":"re","backwards":false}` | regex search from cursor, select the match; pattern is remembered for `search_next` (and `status.search`). Smart case (all lowercase = case-insensitive). Escape the pattern for a literal find. `"pattern":""` clears the search. |
+| `{"t":"replace","pattern":"foo","with":"bar","all":false,"seq":N}` | **literal**, case-sensitive replace. `all:false`: the match under the primary selection (else the next one after it, wrapping), then selects the following match. `all:true`: every match in the buffer, one undo step. `seq` counts like `input`. Reply `msg` info "replaced N" (warn "no matches"). |
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
 | `{"t":"switch","id":N}` | switch to an open buffer by `doc.id` (quick switcher; works for scratch buffers). |
@@ -153,6 +154,8 @@ Errors come back as `msg` with level `error`.
   (e.g. `npm i -g pyright`). `error` = it failed to start or died, `detail` says why (its last stderr line when it has one).
   `detail` is `""` while starting or ready. `progress` is the latest active `$/progress` work ("title · message · pct%").
   Changes to this field push a frame on their own, at most 4 per second.
+- `status.search`: `{"pattern":"foo","index":2,"total":3}` while a search pattern is set (last `search`, `*`, or one
+  restored from the session), else null. `index` is the 1-based match containing the primary selection, 0 if none.
 - `sels`: per-line highlighted ranges for **every** selection, clipped to the viewport; `to` exclusive. A selection that
   covers a whole line including its newline gets `to = text.length + 1` so the client can paint the EOL cell.
 - `cursors`: the head of each selection (Helix: cursor is the char under the head, block cursor in normal mode, bar in insert).

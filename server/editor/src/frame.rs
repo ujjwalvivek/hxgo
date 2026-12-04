@@ -258,7 +258,7 @@ pub fn render(ed: &Editor, ack: u64) -> Value {
         "cursors": cursors,
         "status": {"pos": pos, "sel": node_name(ed), "sels": doc.sel.len(),
                    "msg": ed.msg.as_ref().map(|m| m.1.as_str()).unwrap_or(""),
-                   "diag": under, "diags": {"e": count(1), "w": count(2)}, "lsp": ed.lsp_status()},
+                   "diag": under, "diags": {"e": count(1), "w": count(2)}, "lsp": ed.lsp_status(), "search": ed.search_status()},
         "diags": diags,
     })
 }

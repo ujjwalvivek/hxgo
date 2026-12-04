@@ -481,3 +481,25 @@ fn burst_replay_after_blip_and_restart_is_exactly_once() {
     handle(&sh2, &mut c3, &format!(r#"{{"t":"switch","id":{id}}}"#));
     assert_eq!(sh2.ed.lock().doc().name(), "a.txt");
 }
+
+#[test]
+fn search_count_and_replace() {
+    let mut f = fixture("a.txt", "foo bar foo baz foo\n");
+    assert!(f.ed.search_status().is_null());
+    f.ed.search("foo", false).unwrap();
+    let s = f.ed.search_status();
+    assert_eq!((s["index"].as_u64(), s["total"].as_u64()), (Some(2), Some(3)));
+    // one: replaces the match under the selection, selects the next
+    assert_eq!(f.ed.replace("foo", "qux", false).unwrap(), 1);
+    assert_eq!(text(&f.ed), "foo bar qux baz foo\n");
+    assert_eq!(sel_text(&f.ed), "foo");
+    assert_eq!(f.ed.doc().sel.primary().from(), 16);
+    // all: one undo step
+    assert_eq!(f.ed.replace("foo", "x", true).unwrap(), 2);
+    assert_eq!(text(&f.ed), "x bar qux baz x\n");
+    run(&mut f.ed, &["undo"]);
+    assert_eq!(text(&f.ed), "foo bar qux baz foo\n");
+    assert!(f.ed.replace("nope", "x", true).is_err());
+    f.ed.search("", false).unwrap();
+    assert!(f.ed.search_status().is_null());
+}

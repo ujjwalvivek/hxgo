@@ -1437,9 +1437,82 @@ impl Editor {
     }
 
     pub fn search(&mut self, pattern: &str, backwards: bool) -> Result<(), String> {
+        if pattern.is_empty() {
+            self.last_search = None;
+            return Ok(());
+        }
         let regex = self.search_regex(pattern)?;
         self.last_search = Some(pattern.to_string());
         self.search_impl(&regex, backwards)
+    }
+
+    /// `status.search`: {pattern, index (1-based match under the primary selection, else 0), total}.
+    pub fn search_status(&self) -> Value {
+        let Some(p) = &self.last_search else { return Value::Null };
+        let Ok(regex) = self.search_regex(p) else { return Value::Null };
+        let doc = self.doc();
+        let text = doc.text.slice(..);
+        let prim = doc.sel.primary();
+        let (mut index, mut total) = (0, 0);
+        for m in regex.find_iter(text.regex_input()) {
+            if m.start() == m.end() {
+                continue;
+            }
+            total += 1;
+            let (s, e) = (text.byte_to_char(m.start()), text.byte_to_char(m.end()));
+            if index == 0 && s <= prim.from() && prim.to() <= e {
+                index = total;
+            }
+            if total >= 99_999 {
+                break;
+            }
+        }
+        json!({"pattern": p, "index": index, "total": total})
+    }
+
+    /// Literal, case-sensitive replace. `all`: every match, one undo step. Otherwise the match under
+    /// the primary selection (or the next one, wrapping), then select the following match.
+    pub fn replace(&mut self, pattern: &str, with: &str, all: bool) -> Result<usize, String> {
+        if pattern.is_empty() {
+            return Err("nothing to replace".into());
+        }
+        let loader = self.loader.clone();
+        let doc = self.doc_mut();
+        doc.commit();
+        let literal = |rope: &Rope| -> Vec<(usize, usize)> {
+            let s = rope.to_string();
+            s.match_indices(pattern).map(|(b, m)| (rope.byte_to_char(b), rope.byte_to_char(b + m.len()))).collect()
+        };
+        let matches = literal(&doc.text);
+        if matches.is_empty() {
+            return Err("no matches".into());
+        }
+        let n = if all {
+            let tx = Transaction::change(&doc.text, matches.iter().map(|&(s, e)| (s, e, Some(with.into()))));
+            doc.apply(&tx, &loader);
+            matches.len()
+        } else {
+            let prim = doc.sel.primary();
+            let (s, e) = matches
+                .iter()
+                .copied()
+                .find(|&(s, e)| s <= prim.from() && prim.to() <= e)
+                .or_else(|| matches.iter().copied().find(|&(s, _)| s >= prim.from()))
+                .unwrap_or(matches[0]);
+            let tx = Transaction::change(&doc.text, [(s, e, Some(with.into()))].into_iter());
+            doc.apply(&tx, &loader);
+            let after = s + with.chars().count();
+            let next = literal(&doc.text);
+            let range = match next.iter().find(|&&(s, _)| s >= after).or(next.first()) {
+                Some(&(s, e)) => Range::new(s, e),
+                None => Range::point(after.min(doc.text.len_chars())),
+            };
+            doc.set_selection(Selection::single(range.anchor, range.head));
+            1
+        };
+        self.doc_mut().commit();
+        self.ensure_cursor_in_view();
+        Ok(n)
     }
 
     fn search_impl(&mut self, regex: &srope::Regex, backwards: bool) -> Result<(), String> {

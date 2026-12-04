@@ -67,6 +67,8 @@ enum In {
     /// Insert item `index` of the last `completion` reply.
     CompleteAccept { index: usize, seq: Option<u64> },
     Buffers,
+    /// Literal, case-sensitive replace (one match, or `all` as one undo step).
+    Replace { pattern: String, with: String, #[serde(default)] all: bool, seq: Option<u64> },
 }
 
 pub fn router(ctx: Ctx) -> Router {
@@ -426,6 +428,15 @@ pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<Strin
             if fresh(client, seq) {
                 if let Err(e) = ed.key(&key) {
                     out.msgs.push((Level::Warn, e));
+                }
+            }
+        }
+        In::Replace { pattern, with, all, seq } => {
+            let mut ed = sh.ed.lock();
+            if fresh(client, seq) {
+                match ed.replace(&pattern, &with, all) {
+                    Ok(n) => out.msgs.push((Level::Info, format!("replaced {n}"))),
+                    Err(e) => out.msgs.push((Level::Warn, e)),
                 }
             }
         }
