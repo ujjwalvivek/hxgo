@@ -526,6 +526,10 @@ impl Editor {
             if !paths.iter().any(|p| p == &path) {
                 continue;
             }
+            // A late watcher event for a write from before we read the file: nothing changed since.
+            if doc.disk_mtime.is_some() && mtime(&path) == doc.disk_mtime {
+                continue;
+            }
             let Ok(bytes) = std::fs::read(&path) else { continue };
             let new = String::from_utf8_lossy(&bytes);
             if doc.text == new.as_ref() {
