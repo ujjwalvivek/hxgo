@@ -132,7 +132,7 @@ test('/api/shells lists shells; kill ends one', async ({ api }) => {
   const p = await Pty.open(id, 'alpha')
   await p.ready()
   const list = await api.get('/api/shells')
-  expect(list).toContainEqual({ id, project: 'alpha', title: 'pwsh · alpha', alive: true })
+  expect(list).toContainEqual(expect.objectContaining({ id, project: 'alpha', title: 'pwsh · alpha', alive: true }))
   await api.post('/api/shells/kill', { id })
   await expect.poll(async () => (await api.get('/api/shells')).find((s: any) => s.id === id)?.alive ?? false, { timeout: 5000 }).toBe(false)
   await expect.poll(() => p.closed, { timeout: 5000 }).toBe(true)

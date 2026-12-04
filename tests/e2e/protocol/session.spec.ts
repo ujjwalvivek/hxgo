@@ -53,14 +53,19 @@ test('takeover evicts the old holder with 4410', async () => {
   } finally { b.ws.close(); await b.closed }
 })
 
-test('the slot frees up when the holder disconnects', async () => {
-  const a = await connect(`client=${uid('a')}`)
+// The holder keeps the slot for 30 s after its last socket closes (a phone that slept), and its
+// own client id is always let back in.
+test('a disconnected holder keeps the slot and gets back in', async () => {
+  const aid = uid('a')
+  const a = await connect(`client=${aid}&takeover=1`)
   await sleep(200)
   a.ws.close(); await a.closed
   await sleep(300)
   const b = await connect(`client=${uid('b')}`)
+  expect(await Promise.race([b.closed, sleep(3000).then(() => -1)])).toBe(4409)
+  const again = await connect(`client=${aid}`)
   try {
     await sleep(500)
-    expect(b.ws.readyState).toBe(WebSocket.OPEN)
-  } finally { b.ws.close(); await b.closed }
+    expect(again.ws.readyState).toBe(WebSocket.OPEN)
+  } finally { again.ws.close(); await again.closed }
 })

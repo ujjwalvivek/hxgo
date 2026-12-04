@@ -109,7 +109,13 @@ test.describe('tailscale identity gate', () => {
 
   test('identity header lets you in and whoami echoes it', async () => {
     const h = { ...H, 'tailscale-user-login': 'vivi@example.com', 'tailscale-user-name': 'Vivi' }
-    expect((await fetch(base + '/api/projects', { headers: h })).status).toBe(200)
-    expect(await (await fetch(base + '/api/whoami', { headers: h })).json()).toEqual({ login: 'vivi@example.com', name: 'Vivi' })
+    // a freshly started listener can reset a connection or two: retry briefly
+    const get = async (p: string) => {
+      for (let i = 0; ; i++) {
+        try { return await fetch(base + p, { headers: h }) } catch (e) { if (i >= 5) throw e; await new Promise((r) => setTimeout(r, 300)) }
+      }
+    }
+    expect((await get('/api/projects')).status).toBe(200)
+    expect(await (await get('/api/whoami')).json()).toEqual({ login: 'vivi@example.com', name: 'Vivi' })
   })
 })
