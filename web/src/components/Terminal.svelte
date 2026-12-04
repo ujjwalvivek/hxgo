@@ -42,7 +42,7 @@
     return { show: v.lines.slice(-2), folded: v.lines.length - 2 }
   }
   const toggle = (b) => { b.open = !b.open; term.blocks = [...term.blocks] }
-  const openRef = (r) => app.openFile(r.w, r.line - 1)
+  const openRef = (r) => app.openFile(r.w, r.line - 1, r.col)
   const tapType = () => focusKeyboard(term.sink)
   const chips = $derived.by(() => { term.blocks; app.project; const h = term.history(); return [...h, ...['git status', 'ls', 'cls'].filter((c) => !h.includes(c))].slice(0, 10) })
   const keys = [['esc', () => term.sink.key('Escape')], ['ctrl', () => (term.ctrl = !term.ctrl)], ['@tab', () => term.sink.key('Tab')],

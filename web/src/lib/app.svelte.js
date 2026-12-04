@@ -85,7 +85,10 @@ class App {
   say(text, level = 'info') { this.toast = { text, level, at: Date.now() } }
 
   /** Open a file in the editor and go back to it. path = "project/rel/path". */
-  openFile(path, line) { editor.open(path, line); const p = path.split('/')[0]; if (p) this.pick(p); this.sheet = null }
+  openFile(path, line, col) {
+    editor.open(path, line)
+    if (line != null && col > 0) editor.tap(line, col - 1) // 1-based column from a compiler message
+    const p = path.split('/')[0]; if (p) this.pick(p); this.sheet = null }
 }
 
 export const app = new App()
