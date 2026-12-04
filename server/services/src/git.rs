@@ -24,6 +24,7 @@ use tokio::io::AsyncWriteExt;
 pub fn routes() -> Router<S> {
     Router::new()
         .route("/api/git", get(status))
+        .route("/api/repos", get(repos))
         .route("/api/git/stage", post(stage))
         .route("/api/git/unstage", post(unstage))
         .route("/api/git/commit", post(commit))
@@ -291,6 +292,40 @@ async fn status(State(s): State<S>, Query(q): Query<ProjectQ>) -> ApiResult<Json
     }
     Ok(Json(json!({ "branch": st.branch, "upstream": st.upstream, "ahead": st.ahead,
                     "behind": st.behind, "files": files, "log": log })))
+}
+
+/// Git repos among the projects (depth 1 under the root), for the Git panel's repo picker.
+/// Most recently touched first.
+async fn repos(State(s): State<S>) -> ApiResult<Json<Value>> {
+    let root = s.ctx.cfg.root.clone();
+    let mut dirs: Vec<(String, PathBuf, u64)> = Vec::new();
+    for e in std::fs::read_dir(&root)?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if let Some(dir) = s.ctx.project_dir(&name) {
+            if dir.join(".git").exists() {
+                let m = std::fs::metadata(&dir)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                dirs.push((name, dir, m));
+            }
+        }
+    }
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.2));
+    let stats = futures_util::future::join_all(dirs.iter().map(|(_, d, _)| read_status(d))).await;
+    let repos: Vec<Value> = dirs
+        .iter()
+        .zip(stats)
+        .map(|((name, _, m), st)| match st {
+            Ok(st) => json!({ "name": name, "branch": st.branch, "upstream": st.upstream, "ahead": st.ahead,
+                              "behind": st.behind, "changes": st.files.len(), "modified": m }),
+            Err(e) => json!({ "name": name, "branch": null, "upstream": null, "ahead": 0, "behind": 0,
+                              "changes": 0, "modified": m, "error": e.to_string() }),
+        })
+        .collect();
+    Ok(Json(json!({ "root": root.to_string_lossy(), "repos": repos })))
 }
 
 // --- mutations -------------------------------------------------------------------------------

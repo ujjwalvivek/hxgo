@@ -17,7 +17,7 @@ param(
     [switch]$SkipBuild,
     [switch]$Dev,
     [switch]$Grammars,          # force a grammar rebuild
-    [string]$Root = "$env:USERPROFILE\projects",
+    [string]$Root = "$env:USERPROFILE\.devlogs",   # each sub-folder is a project
     [int]$Port = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -67,6 +67,19 @@ $env:HXGO_RUNTIME = (Resolve-Path server/runtime -ErrorAction SilentlyContinue)?
 $env:HXGO_WEB = "$PSScriptRoot\web\dist"
 $env:HXGO_DEV = if ($Dev) { '1' } else { '0' }
 New-Item -ItemType Directory -Force $Root | Out-Null
+
+# Anything already on the port (an older hxgo build, the phase-1 spike) would keep answering the phone
+# with stale code while the new exe fails to bind. Stop it if it's ours, otherwise say who has it.
+foreach ($c in @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) {
+    $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
+    if ($p -and $p.Path -and $p.Path.StartsWith($PSScriptRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        Step "stopping old $($p.ProcessName) (pid $($p.Id)) that was holding port $Port"
+        Stop-Process -Id $p.Id -Force
+        Start-Sleep -Milliseconds 500
+    } else {
+        throw "Port $Port is already used by $($p.ProcessName) (pid $($c.OwningProcess), $($p.Path)). Stop it, or pass -Port."
+    }
+}
 
 Step "hxgo on http://127.0.0.1:$Port  (projects: $Root)"
 & "$PSScriptRoot\server\target\release\hxgo.exe"

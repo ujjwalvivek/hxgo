@@ -21,7 +21,7 @@ fn env_path(key: &str, default: PathBuf) -> PathBuf {
 
 fn config() -> Config {
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let root = env_path("HXGO_ROOT", home.join("projects"));
+    let root = env_path("HXGO_ROOT", home.join(".devlogs"));
     let _ = std::fs::create_dir_all(&root);
     let root = dunce(root);
     Config {

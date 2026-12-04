@@ -242,8 +242,22 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket) {
         let _ = sock.send(Message::Binary(Bytes::from_static(b"\r\n[process exited]\r\n"))).await;
         return;
     }
+    // After a resize PSReadLine redraws the prompt and can swallow a key typed during the redraw
+    // (seen when a phone wakes, reattaches and types at once). Hold input briefly after a resize.
+    let mut hold: Option<tokio::time::Instant> = None;
+    let mut held: Vec<u8> = Vec::new();
     loop {
+        let release = async {
+            match hold {
+                Some(t) => tokio::time::sleep_until(t).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
+            _ = release => {
+                hold = None;
+                if !held.is_empty() { sh.write(&std::mem::take(&mut held)); }
+            }
             out = rx.recv() => match out {
                 Ok(Out::Data(b)) => if sock.send(Message::Binary(b)).await.is_err() { break },
                 Ok(Out::Exit) | Err(broadcast::error::RecvError::Closed) => {
@@ -255,18 +269,30 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket) {
                     tracing::warn!(id = %sh.id, n, "slow pty client skipped output");
                 }
             },
-            m = sock.recv() => match m {
-                Some(Ok(Message::Text(t))) => {
-                    if let Ok(c) = serde_json::from_str::<ClientMsg>(t.as_str()) {
-                        if let Some(i) = c.i { sh.write(i.as_bytes()); }
-                        if let Some((cols, rows)) = c.r { sh.resize(cols, rows); }
+            m = sock.recv() => {
+                let mut input: Option<Vec<u8>> = None;
+                match m {
+                    Some(Ok(Message::Text(t))) => {
+                        if let Ok(c) = serde_json::from_str::<ClientMsg>(t.as_str()) {
+                            if let Some((cols, rows)) = c.r {
+                                sh.resize(cols, rows);
+                                hold = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(250));
+                            }
+                            input = c.i.map(String::into_bytes);
+                        }
                     }
+                    Some(Ok(Message::Binary(b))) => input = Some(b.to_vec()),
+                    Some(Ok(_)) => {}
+                    None | Some(Err(_)) => break,
                 }
-                Some(Ok(Message::Binary(b))) => sh.write(&b),
-                Some(Ok(_)) => {}
-                None | Some(Err(_)) => break,
-            },
+                if let Some(i) = input {
+                    if hold.is_some() { held.extend(i) } else { sh.write(&i) }
+                }
+            }
         }
+    }
+    if !held.is_empty() {
+        sh.write(&held);
     }
 }
 

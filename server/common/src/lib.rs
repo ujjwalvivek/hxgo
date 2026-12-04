@@ -5,7 +5,7 @@ use tokio::sync::broadcast;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Folder that holds one sub-folder per project (HXGO_ROOT, default %USERPROFILE%\projects).
+    /// Folder that holds one sub-folder per project (HXGO_ROOT, default %USERPROFILE%\.devlogs).
     pub root: PathBuf,
     /// Helix runtime dir with queries/ and grammars/ (HXGO_RUNTIME, default <exe dir>/../../runtime or ./runtime).
     pub runtime: PathBuf,
