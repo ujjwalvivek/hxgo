@@ -2,7 +2,8 @@
   import { api, qs } from '../lib/api.js'
   import { app } from '../lib/app.svelte.js'
   import { editor } from '../lib/editor.svelte.js'
-  import { I, fileIcon } from '../lib/icons.js'
+  import { fileIcon } from '../lib/icons.js'
+  import Icon from './Icon.svelte'
 
   let q = $state('')
   let found = $state.raw([])
@@ -85,30 +86,28 @@
     try { await api('/api/projects', { name, git: true }); await app.loadProjects(); app.pick(name); if (!open.has(name)) toggle(name); app.say(`created ${name}`) }
     catch (e) { app.say(e.message, 'error') }
   }
-  const pad = (d) => `padding-left:${4 + d * 12}px;background-image:${guides(d)}`
-  // faint indent guides, one per level
-  const guides = (d) => d < 1 ? 'none' : Array.from({ length: d }, (_, i) => `linear-gradient(90deg, transparent ${9 + i * 12}px, rgba(190,114,140,.18) ${9 + i * 12}px, rgba(190,114,140,.18) ${10 + i * 12}px, transparent ${10 + i * 12}px)`).join(',')
+  const pad = (d) => `padding-left:${4 + d * 12}px`
 </script>
 
 <label class="find"><span class="vh">Find file or project</span>
-  <span class="sic">{I.search}</span><input data-testid="file-search" class="inp s" bind:value={q} placeholder="find file or project" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"
+  <Icon n="search" class="sic" /><input data-testid="file-search" class="inp s" bind:value={q} placeholder="find file or project" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"
     onkeydown={(e) => { if (e.key === 'Enter' && found[0]) found[0].path.includes('/') ? app.openFile(found[0].path) : (q = '', toggle(found[0].path)) }}>
-  {#if q}<button class="clr" onclick={() => (q = '')} aria-label="Clear">✕</button>{/if}
+  {#if q}<button class="clr" onclick={() => (q = '')} aria-label="Clear"><Icon n="times" /></button>{/if}
 </label>
 
 <div class="list">
   {#if q.trim()}
     {#each found as f}
       <button data-testid="find-result" data-path={f.path} class="r" onclick={() => (f.path.includes('/') ? app.openFile(f.path) : ((q = ''), app.pick(f.path), !open.has(f.path) && toggle(f.path)))}>
-        <span class="ic" style="color:{fileIcon(f.path.split('/').pop())[1]}">{f.path.includes('/') ? fileIcon(f.path.split('/').pop())[0] : I.folder}</span><span class="ell">{#each hlParts(f.path, f.indices) as p}<span class:m={p.m}>{p.s}</span>{/each}</span>
+        <Icon n={f.path.includes('/') ? fileIcon(f.path.split('/').pop())[0] : 'repo'} style="color:{f.path.includes('/') ? fileIcon(f.path.split('/').pop())[1] : 'var(--hx-accent)'}" /><span class="ell">{#each hlParts(f.path, f.indices) as p}<span class:m={p.m}>{p.s}</span>{/each}</span>
       </button>
     {:else}<div class="note">no match</div>{/each}
   {:else}
-    <div class="cap sec">projects</div>
+    <div class="rule sec">projects <b>{app.projects?.length || ''}</b></div>
     {#each list as r}
       {#if r.project}
         <div data-testid="tree-item" data-path={r.project.name} data-dir="true" class="r proj" class:on={r.project.name === app.project}>
-          <button class="lbl ell" onclick={() => toggle(r.project.name)}><span class="chev" class:o={open.has(r.project.name)}>{I.chev}</span><span class="ic acc">{r.project.git ? I.git : I.folder}</span>{r.project.name}</button>
+          <button class="lbl ell" onclick={() => toggle(r.project.name)}><Icon n={open.has(r.project.name) ? 'chevDown' : 'chev'} class="chev" /><Icon n={r.project.git ? 'repo' : 'folder'} class="acc" />{r.project.name}</button>
           {#if open.has(r.project.name)}<button class="add" onclick={() => { creating = r.project.name; newName = '' }} aria-label="New file">+</button>{/if}
         </div>
       {:else if r.create}
@@ -119,14 +118,14 @@
       {:else if r.note}
         <div class="note" style={pad(r.depth)}>{r.note}</div>
       {:else if r.n.dir}
-        <div data-testid="tree-item" data-path={r.n.path} data-dir="true" data-git={r.n.git || ''} class="r" style={pad(r.depth)}>
-          <button class="lbl ell" onclick={() => toggle(r.n.path)}><span class="chev" class:o={open.has(r.n.path)}>{I.chev}</span><span class="ic fo">{open.has(r.n.path) ? I.folderOpen : I.folder}</span>{r.n.name}</button>
+        <div data-testid="tree-item" data-path={r.n.path} data-dir="true" data-git={r.n.git || ''} class="r">
+          {#each { length: r.depth } as _}<span class="gd"></span>{/each}<button class="lbl ell" onclick={() => toggle(r.n.path)}><Icon n={open.has(r.n.path) ? 'chevDown' : 'chev'} class="chev" /><Icon n={open.has(r.n.path) ? 'folderOpen' : 'folder'} class="fo" />{r.n.name}</button>
           {#if r.n.git}<span class="g g-{r.n.git}">{r.n.git}</span>{/if}
           {#if open.has(r.n.path)}<button class="add" onclick={() => { creating = r.n.path; newName = '' }} aria-label="New file here">+</button>{/if}
         </div>
       {:else}
-        <button data-testid="tree-item" data-path={r.n.path} data-git={r.n.git || ''} class="r file" class:on={r.n.path === cur} style={pad(r.depth)} onclick={() => app.openFile(r.n.path)}>
-          <span class="chev"></span><span class="ic" style="color:{fileIcon(r.n.name)[1]}">{fileIcon(r.n.name)[0]}</span><span class="ell">{r.n.name}</span>{#if r.n.git}<span class="g g-{r.n.git}">{r.n.git}</span>{/if}
+        <button data-testid="tree-item" data-path={r.n.path} data-git={r.n.git || ''} class="r file" class:on={r.n.path === cur} onclick={() => app.openFile(r.n.path)}>
+          {#each { length: r.depth } as _}<span class="gd"></span>{/each}<span class="chev sp"></span><Icon n={fileIcon(r.n.name)[0]} style="color:{fileIcon(r.n.name)[1]}" /><span class="ell">{r.n.name}</span>{#if r.n.git}<span class="g g-{r.n.git}">{r.n.git}</span>{/if}
         </button>
       {/if}
     {/each}
@@ -137,31 +136,38 @@
   <form class="newp" onsubmit={(e) => { e.preventDefault(); newProject() }}>
     <!-- svelte-ignore a11y_autofocus -->
     <input data-testid="new-project-name" class="inp" bind:value={newName} placeholder="project-name" autofocus autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-    <button class="btn pri" data-testid="new-project-create">Create</button><button type="button" class="btn" onclick={() => (creating = null)}>✕</button>
+    <button class="btn pri" data-testid="new-project-create">Create</button><button type="button" class="btn" onclick={() => (creating = null)}><Icon n="times" /></button>
   </form>
 {:else}
-  <button data-testid="new-project" class="btn out np" onclick={() => { creating = '#project'; newName = '' }}>+ New project</button>
+  <button data-testid="new-project" class="btn out np" onclick={() => { creating = '#project'; newName = '' }}><Icon n="plus" />new project</button>
 {/if}
 
 <style>
-  .find { position: relative; display: block; flex-shrink: 0; }
-  .sic { position: absolute; left: 8px; top: 8px; color: var(--hx-muted); pointer-events: none; }
-  .inp.s { padding-left: 26px; }
-  .chev { display: inline-block; width: 12px; font-size: 8px; color: var(--hx-dim); transition: transform .12s; } .chev.o { transform: rotate(90deg); }
-  .fo { color: var(--hx-muted); }
-  .lbl { display: flex; align-items: center; }
-  .clr { position: absolute; right: 0; top: 0; width: 32px; height: 32px; color: var(--hx-muted); }
+  .find { position: relative; display: block; flex-shrink: 0; margin-top: 2px; }
+  .find :global(.sic) { position: absolute; left: 8px; top: 9px; color: var(--hx-muted); pointer-events: none; }
+  .inp.s { padding-left: 28px; }
+  .clr { position: absolute; right: 0; top: 0; width: 32px; height: 32px; color: var(--hx-muted); display: grid; place-items: center; }
   .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-  .sec { padding: 3px 0 1px; }
-  .r { display: flex; align-items: center; gap: 4px; min-height: var(--row-h); width: 100%; text-align: left; flex-shrink: 0; padding-right: 4px; }
-  .lbl { flex: 1; text-align: left; height: var(--row-h); }
-  .proj { padding-left: 0; font-weight: 600; } .proj.on .lbl { color: var(--hx-accent); }
-  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; box-shadow: inset 2px 0 0 var(--hx-accent); }
+  .sec { padding: 6px 2px 3px; }
+  .r { display: flex; align-items: stretch; gap: 0; min-height: var(--row-h); width: 100%; text-align: left; flex-shrink: 0; padding-right: 4px; }
+  .r > :global(.ico) { align-self: center; margin-right: 6px; }
+  .r .ell { align-self: center; }
+  /* indent guides: one hairline per level, drawn by real elements */
+  .gd { flex: 0 0 12px; margin-left: 0; border-right: 1px solid var(--hx-border); margin-right: 3px; width: 9px; flex-basis: 9px; }
+  .gd:first-child { margin-left: 4px; }
+  .r :global(.chev) { width: 12px; height: 12px; margin: 0 2px 0 1px; color: var(--hx-dim); align-self: center; }
+  .sp { display: inline-block; width: 15px; flex-shrink: 0; }
+  .r :global(.fo) { color: var(--hx-muted); margin-right: 6px; }
+  .r :global(.acc) { color: var(--hx-accent); margin-right: 6px; }
+  .lbl { flex: 1; display: flex; align-items: center; text-align: left; min-height: var(--row-h); }
+  .proj { font-weight: 600; } .proj.on .lbl { color: var(--hx-accent); }
+  .file { border-left: 2px solid transparent; }
+  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; border-left-color: var(--m); }
   .file:active, .lbl:active { background-color: var(--hx-plum); }
   .file .ell { flex: 1; }
-  .g { width: 16px; height: 16px; line-height: 16px; text-align: center; flex-shrink: 0; background: rgba(29,9,18,.5); }
-  .add { width: 28px; height: 22px; flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); }
-  .m { color: var(--hx-accent); font-weight: 600; }
+  .g { width: 16px; text-align: center; flex-shrink: 0; align-self: center; font-size: 10px; }
+  .add { width: 26px; height: 20px; align-self: center; flex-shrink: 0; border: 1px solid var(--hx-border); color: var(--hx-accent); }
+  .m { color: var(--hx-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .note { color: var(--hx-muted); font-size: 11px; padding: 6px 8px; }
   .inp.sm { height: 26px; }
   .np { flex-shrink: 0; border-style: dashed; }

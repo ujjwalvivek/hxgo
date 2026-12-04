@@ -1,7 +1,8 @@
 <script>
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
-  import { I, fileIcon } from '../lib/icons.js'
+  import { fileIcon } from '../lib/icons.js'
+  import Icon from './Icon.svelte'
   const d = $derived(editor.view?.doc)
   const rel = $derived(d?.path ? d.path.split('/').slice(1).join('/') : d?.name || '[scratch]')
   const dir = $derived(rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '')
@@ -13,23 +14,24 @@
 
 <div class="top">
   <button class="path ell" onclick={() => { app.tab = 'files'; app.open('files') }}>
-    <span class="ic" style="color:{fi[1]}">{fi[0]}</span>
-    {#if app.project}<span class="dim">{app.project}/</span>{/if}<span class="dim">{dir}</span><span class="b">{base}</span><span class="vh" data-testid="doc-name">{rel}</span>{#if d?.modified}<span class="mod" data-testid="doc-modified"> ●</span>{/if}
+    <Icon n={fi[0]} style="color:{fi[1]}" />
+    <span class="ell">{#if app.project}<span class="p">{app.project}</span><span class="sep">/</span>{/if}<span class="p">{dir}</span><span class="b">{base}</span></span><span class="vh" data-testid="doc-name">{rel}</span>{#if d?.modified}<span class="mod" data-testid="doc-modified">[+]</span>{/if}
   </button>
   <button class="br" onclick={() => { app.tab = 'git'; app.open('files') }}>
-    {#if g?.branch}<span class="ic acc">{I.branch}</span>{g.branch}{#if g.files?.length}<span class="n">±{g.files.length}</span>{/if}{#if g.ahead}<span class="dim"> ↑{g.ahead}</span>{/if}{#if g.behind}<span class="dim"> ↓{g.behind}</span>{/if}
-    {:else}<span class="dim">hxgo</span>{/if}
+    {#if g?.branch}<Icon n="branch" /><span>{g.branch}</span>{#if g.files?.length}<span class="c">+{g.files.length}</span>{/if}{#if g.ahead}<span class="ab"><Icon n="ahead" size="10px" />{g.ahead}</span>{/if}{#if g.behind}<span class="ab"><Icon n="behind" size="10px" />{g.behind}</span>{/if}
+    {:else}<span class="p">hxgo</span>{/if}
   </button>
 </div>
 
 <style>
-  .top { flex-shrink: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 0 0 4px;
-    border-bottom: 1px solid var(--hx-border); background: linear-gradient(180deg, #321120, var(--hx-bg)); font-size: 12px; }
-  .path { flex: 1; text-align: left; height: 26px; display: flex; align-items: center; }
-  .path .ell, .path { min-width: 0; }
+  /* a mode-coloured edge on the left, the path in two weights, the branch as plain text on the right */
+  .top { flex-shrink: 0; height: 24px; display: flex; align-items: center; gap: 6px; border-left: 3px solid var(--m); border-bottom: 1px solid var(--hx-border); background: var(--hx-bg); font-size: 12px; }
+  .path { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 5px; padding-left: 5px; text-align: left; }
+  .p { color: var(--hx-muted); } .sep { color: var(--hx-dim); }
   .b { font-weight: 600; color: var(--hx-fg); }
-  .mod { color: var(--hx-accent); }
-  .br { height: 20px; margin-right: 3px; padding: 0 6px; white-space: nowrap; font-size: 11px; display: flex; align-items: center; gap: 2px;
-    background: var(--hx-surface); border: 1px solid var(--hx-border); }
-  .n { color: var(--hx-accent); margin-left: 4px; }
+  .mod { color: var(--m); font-weight: 600; margin-left: 4px; flex-shrink: 0; }
+  .br { height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 6px; white-space: nowrap; font-size: 11px; color: var(--hx-fg); border-left: 1px solid var(--hx-border); }
+  .br :global(.ico) { color: var(--hx-accent); }
+  .c { color: var(--hx-warn); } .ab { display: inline-flex; align-items: center; color: var(--hx-muted); }
+  .ab :global(.ico) { color: var(--hx-muted); }
 </style>

@@ -69,7 +69,7 @@
   $effect(() => { const t = app.toast; if (!t) return; toastShown = t; const id = setTimeout(() => toastShown === t && (toastShown = null), 3500); return () => clearTimeout(id) })
 </script>
 
-<div class="app" style="height:{vh}px;transform:translateY({vtop}px)">
+<div class="app" data-mode={mode} style="height:{vh}px;transform:translateY({vtop}px)">
   <textarea bind:this={ta} class="kb" data-testid="input"></textarea>
   <TopBar />
   <div class="main">
@@ -99,7 +99,7 @@
   .kb { position: fixed; top: 0; left: 0; width: 2px; height: 2px; font-size: 16px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; caret-color: transparent; color: transparent; background: transparent; z-index: -1; }
   .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
   .ed { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: pointer; position: relative; }
-  .toast { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 20; padding: 8px 10px; text-align: left; background: var(--hx-panel); border: 1px solid var(--hx-accent);
+  .toast { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 20; padding: 8px 10px; text-align: left; background: var(--hx-night); border: 1px solid var(--hx-border); border-left: 3px solid var(--hx-accent);
     overflow-wrap: anywhere; white-space: pre-wrap; max-height: 40%; overflow: hidden; }
-  .toast.error { border-color: var(--hx-err); color: var(--hx-err); } .toast.warn { border-color: var(--hx-warn); }
+  .toast.error { border-left-color: var(--hx-err); color: var(--hx-err); } .toast.warn { border-left-color: var(--hx-warn); }
 </style>

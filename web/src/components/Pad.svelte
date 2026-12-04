@@ -2,10 +2,9 @@
   // Normal mode: the two-thumb pad. Never focuses an input (keyboard stays down),
   // except the keys that enter insert mode, which open the keyboard in the same tap.
   import { editor } from '../lib/editor.svelte.js'
-  import { term } from '../lib/term.svelte.js'
-  import { agentTerm } from '../lib/term.svelte.js'
+  import { term, agentTerm } from '../lib/term.svelte.js'
   import { keep } from '../lib/keyboard.js'
-  import { I } from '../lib/icons.js'
+  import Icon from './Icon.svelte'
   let { onInsert, onPrompt, onMenu, onSheet } = $props()
 
   const c = (name) => () => editor.cmd(name)
@@ -13,46 +12,51 @@
   const running = $derived(term.blocks.length > 0 && term.blocks.at(-1).exit == null)
   const busy = $derived(agentTerm.conn === 'open')
   const move = [
-    ['b', 'word ◀', c('move_prev_word_start'), 'move_prev_word_start'], ['k', 'up', c('move_line_up'), 'move_line_up'], ['w', 'word ▶', c('move_next_word_start'), 'move_next_word_start'],
+    ['b', 'prev word', c('move_prev_word_start'), 'move_prev_word_start'], ['k', 'up', c('move_line_up'), 'move_line_up'], ['w', 'next word', c('move_next_word_start'), 'move_next_word_start'],
     ['h', 'left', c('move_char_left'), 'move_char_left'], ['j', 'down', c('move_line_down'), 'move_line_down'], ['l', 'right', c('move_char_right'), 'move_char_right'],
-    ['⌥i', 'shrink', c('shrink_selection'), 'shrink_selection'], ['x', 'line', c('extend_line_below'), 'extend_line_below'], ['⌥o', 'grow', c('expand_selection'), 'expand_selection'],
+    ['A-i', 'shrink', c('shrink_selection'), 'shrink_selection'], ['x', 'line', c('extend_line_below'), 'extend_line_below'], ['A-o', 'grow', c('expand_selection'), 'expand_selection'],
     ['gg', 'top', c('goto_file_start'), 'goto_file_start'], ['%', 'all', c('select_all'), 'select_all'], ['ge', 'end', c('goto_last_line'), 'goto_last_line'],
   ]
+  // act legends are coloured by what the verb does to text
+  const VERB = { change_selection: 'var(--hx-warn)', delete_selection: 'var(--hx-err)', yank: '#B99AD6', paste_after: '#B99AD6', undo: '#8FC9C4', redo: '#8FC9C4',
+    search: 'var(--hx-accent)', search_next: 'var(--hx-accent)', command: 'var(--hx-accent)', goto_definition: '#8FC9C4', insert_mode: 'var(--hx-add)' }
   const act = [
     ['c', 'change', () => onInsert('change_selection'), 'change_selection'], ['d', 'delete', c('delete_selection'), 'delete_selection'], ['y', 'yank', c('yank'), 'yank'],
     ['p', 'paste', c('paste_after'), 'paste_after'], ['u', 'undo', c('undo'), 'undo'], ['U', 'redo', c('redo'), 'redo'],
     ['/', 'search', () => onPrompt('/'), 'search'], ['n', 'next', c('search_next'), 'search_next'], [':', 'command', () => onPrompt(':'), 'command'],
-    ['␣', 'menu', () => onMenu(), 'space'], ['gd', 'goto def', c('goto_definition'), 'goto_definition'], ['i', 'insert', () => onInsert('insert_mode'), 'insert_mode'],
+    ['spc', 'menu', () => onMenu(), 'space'], ['gd', 'goto def', c('goto_definition'), 'goto_definition'], ['i', 'insert', () => onInsert('insert_mode'), 'insert_mode'],
   ]
 </script>
 
 <div class="pad" data-testid="pad">
-  <div class="g4">
-    <button data-cmd="files" class="key t" onpointerdown={keep} onclick={() => onSheet('files')}><span class="ic">{I.files}</span>Files</button>
-    <button data-cmd="term" class="key t" onpointerdown={keep} onclick={() => onSheet('term')}><span class="ic">{I.term}</span>Term{#if running}<span class="dot run"></span>{/if}</button>
-    <button data-cmd="agent" class="key t" onpointerdown={keep} onclick={() => onSheet('agent')}><span class="ic">{I.agent}</span>Agent{#if busy}<span class="dot on"></span>{/if}</button>
-    <button data-cmd="save" class="key t" class:hot={modified} onpointerdown={keep} onclick={() => editor.command('w')}><span class="ic">{I.save}</span>:w{#if modified}<span class="dot"></span>{/if}</button>
+  <div class="bar">
+    <button data-cmd="files" class="tab" onpointerdown={keep} onclick={() => onSheet('files')}><span class="n">1</span><Icon n="folder" /><span>files</span></button>
+    <button data-cmd="term" class="tab" class:live={running} onpointerdown={keep} onclick={() => onSheet('term')}><span class="n">2</span><Icon n="term" /><span>term</span></button>
+    <button data-cmd="agent" class="tab" class:up={busy} onpointerdown={keep} onclick={() => onSheet('agent')}><span class="n">3</span><Icon n="agent" /><span>agent</span></button>
+    <button data-cmd="save" class="tab w" class:dirty={modified} onpointerdown={keep} onclick={() => editor.command('w')}><Icon n="save" /><span>:w</span></button>
   </div>
   <div class="two">
     <div class="g3">{#each move as [k, l, f, id]}<button data-cmd={id} class="key k" onpointerdown={keep} onclick={f}><b>{k}</b><i>{l}</i></button>{/each}</div>
-    <div class="g3">{#each act as [k, l, f, id]}<button data-cmd={id} class="key k alt" class:ins={id === 'insert_mode'} onpointerdown={keep} onclick={f}><b>{k}</b><i>{l}</i></button>{/each}</div>
+    <div class="g3">{#each act as [k, l, f, id]}<button data-cmd={id} class="key k alt" style={VERB[id] ? `--v:${VERB[id]}` : ''} onpointerdown={keep} onclick={f}><b>{k}</b><i>{l}</i></button>{/each}</div>
   </div>
 </div>
 
 <style>
-  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 3px 4px max(3px, env(safe-area-inset-bottom)) 3px;
-    background: linear-gradient(180deg, #230B15, var(--hx-night)); border-top: 1px solid var(--hx-border); }
-  .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
-  .two { display: flex; gap: var(--gap); }
+  .pad { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 0 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--m); }
+  /* tmux-style window list: index, glyph, name. state shows in the index cell */
+  .bar { display: flex; height: 30px; margin: 0 -3px; border-bottom: 1px solid var(--hx-border); }
+  .tab { flex: 1; display: flex; align-items: center; gap: 6px; padding-right: 6px; font-size: 12px; color: var(--hx-muted); border-right: 1px solid var(--hx-border); }
+  .tab .n { align-self: stretch; width: 18px; display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--hx-surface); color: var(--hx-muted); }
+  .tab span:last-child { color: var(--hx-fg); }
+  .tab.live .n { background: var(--hx-warn); color: var(--ink); }
+  .tab.up .n { background: var(--hx-add); color: var(--ink); }
+  .tab.w { flex: 0 0 64px; justify-content: center; padding: 0; border-right: 0; font-weight: 600; }
+  .tab.w.dirty { background: var(--m); color: var(--ink); } .tab.w.dirty span { color: var(--ink); }
+  .two { display: flex; gap: 4px; }
   .g3 { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
-  .k { height: var(--key-h); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .t { height: 30px; display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; position: relative; }
-  .t .ic { color: var(--hx-accent); }
-  .t.hot .ic { color: var(--hx-fg); }
-  .dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; background: var(--hx-fg); }
-  .dot.run { background: var(--hx-warn); animation: pulse 1s ease-in-out infinite; }
-  .dot.on { background: var(--hx-add); }
-  .ins { border-color: var(--hx-rose); }
-  b { font-size: 12px; font-weight: 600; line-height: 14px; }
-  i { font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); }
+  /* keycap legend: the key top-left, what it does bottom-right */
+  .k { height: var(--key-h); position: relative; display: block; text-align: left; }
+  b { position: absolute; left: 5px; top: 2px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--v, var(--hx-fg)); }
+  i { position: absolute; right: 4px; bottom: 2px; font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); white-space: nowrap; }
+  .k:active b, .k:active i { color: var(--ink); }
 </style>

@@ -108,11 +108,11 @@
   {#if v && (v.lines?.length > 1 || v.lines?.[0]?.text || v.doc?.path)}
     {#each v.lines as line (line.n)}
       <div class="row" data-testid="line" class:cl={line.n === curLine} data-n={line.n}>
-        <span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar {line.diff || ''}" data-testid="gutter-diff" data-kind={line.diff || ''}></span><span class="dg {line.diag || ''}">{line.diag === 'error' ? '●' : line.diag ? '▲' : ''}</span><span class="num">{line.n + 1}</span></span>
+        <span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar {line.diff || ''}" data-testid="gutter-diff" data-kind={line.diff || ''}></span><span class="dg {line.diag || ''}">{#if line.diag}<i class="dm"></i>{/if}</span><span class="num">{line.n + 1}</span></span>
         <span class="txt" data-testid="line-text">{#each segs(line, v) as s}<span data-c={s.a} data-testid={s.cur && s.pri ? 'cursor' : s.sel ? 'sel' : undefined} class="{s.k}" class:sel={s.sel} class:cur={s.cur} class:pri={s.pri}>{s.s}</span>{/each}</span>
       </div>
       {#each diagsAt(line.n) as d}
-        <div class="diag {d.sev}" style="padding-left:calc({digits + 1}ch + 19px)">└ {d.sev}: {d.msg}</div>
+        <div class="diag {d.sev}" style="margin-left:calc({digits + 1}ch + 19px)"><b>{d.sev}</b> {d.msg}</div>
       {/each}
     {/each}
   {:else}
@@ -127,19 +127,20 @@
   .row.cl { background: var(--hx-surface); }
   .gut { flex-shrink: 0; display: flex; height: 18px; color: var(--hx-dim); }
   .bar { width: 3px; height: 18px; margin-right: 0; }
-  .bar.add { background: var(--hx-add); } .bar.mod { background: var(--hx-accent); } .bar.del { background: linear-gradient(var(--hx-rose) 0 3px, transparent 3px); }
-  .dg { width: 10px; text-align: center; font-size: 8px; } .dg.warning { color: var(--hx-warn); } .dg.error { color: var(--hx-err); } .dg.info, .dg.hint { color: var(--hx-muted); }
+  .bar.add { background: var(--hx-add); } .bar.mod { background: var(--hx-accent); } .bar.del { border-top: 3px solid var(--hx-err); }
+  .dg { width: 10px; display: grid; place-items: center; } .dm { display: block; width: 5px; height: 5px; background: currentColor; } .dg.warning { color: var(--hx-warn); } .dg.error { color: var(--hx-err); } .dg.error .dm { width: 6px; height: 6px; } .dg.info, .dg.hint { color: var(--hx-muted); }
   .num { flex: 1; text-align: right; padding-right: 6px; }
-  .cl .num { color: var(--hx-accent); font-weight: 600; }
+  .cl .num { color: var(--m); font-weight: 600; }
   .txt { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; tab-size: 4; padding-right: 4px; }
   .sel { background: var(--hx-plum); }
-  .cur { background: var(--hx-accent); color: var(--hx-bg) !important; }
+  .cur { background: var(--m); color: var(--hx-bg) !important; }
   .cur:not(.pri) { background: var(--hx-rose); }
-  .ins .cur { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); color: inherit !important; }
-  .ins .cur.eol { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); }
-  .ins .cur.sel { background: linear-gradient(90deg, var(--hx-accent) 2px, var(--hx-plum) 2px); }
+  .ins .cur { background: transparent; color: inherit !important; position: relative; }
+  .ins .cur.sel { background: var(--hx-plum); }
+  .ins .cur::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--m); }
   .eol { display: inline-block; width: 1ch; height: 18px; vertical-align: top; }
-  .diag { font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .diag b { font-weight: 600; text-transform: uppercase; font-size: 9px; letter-spacing: .06em; }
+  .diag { border-left: 2px solid currentColor; margin-top: 1px; margin-bottom: 2px; padding: 0 4px 0 6px; font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
   .diag.error { color: var(--hx-err); }
   .hint { color: var(--hx-dim); }
   .s-keyword { color: var(--s-keyword); } .s-string { color: var(--s-string); } .s-comment { color: var(--s-comment); font-style: italic; }

@@ -5,7 +5,8 @@
   import { term, refs } from '../lib/term.svelte.js'
   import { app } from '../lib/app.svelte.js'
   import { focusKeyboard, keep } from '../lib/keyboard.js'
-  import { I } from '../lib/icons.js'
+  import Icon from './Icon.svelte'
+  import { fileIcon } from '../lib/icons.js'
   let { shown } = $props()
 
   let xel = $state(), list = $state()
@@ -44,9 +45,9 @@
   const openRef = (r) => app.openFile(r.w, r.line - 1)
   const tapType = () => focusKeyboard(term.sink)
   const chips = $derived.by(() => { term.blocks; app.project; const h = term.history(); return [...h, ...['git status', 'ls', 'cls'].filter((c) => !h.includes(c))].slice(0, 10) })
-  const keys = [['Esc', () => term.sink.key('Escape')], ['Ctrl', () => (term.ctrl = !term.ctrl)], ['Tab', () => term.sink.key('Tab')],
-    ['↑', () => term.sink.key('Up')], ['↓', () => term.sink.key('Down')], ['←', () => term.sink.key('Left')], ['→', () => term.sink.key('Right')],
-    ['^C', () => term.send('\x03')], ['|', () => term.send('|')], ['~', () => term.send('~')], ['-', () => term.send('-')], ['/', () => term.send('/')], ['$', () => term.send('$')]]
+  const keys = [['esc', () => term.sink.key('Escape')], ['ctrl', () => (term.ctrl = !term.ctrl)], ['@tab', () => term.sink.key('Tab')],
+    ['@up', () => term.sink.key('Up')], ['@down', () => term.sink.key('Down')], ['@left', () => term.sink.key('Left')], ['@right', () => term.sink.key('Right')],
+    ['C-c', () => term.send('\x03')], ['|', () => term.send('|')], ['~', () => term.send('~')], ['-', () => term.send('-')], ['/', () => term.send('/')], ['$', () => term.send('$')]]
   const title = $derived.by(() => {
     const i = term.shells.findIndex((s) => s.id === term.id)
     return `pwsh · ${app.project || 'root'} · shell ${i >= 0 ? i + 1 : term.id}${term.shells.length > 1 ? ` of ${term.shells.length}` : ''}`
@@ -55,16 +56,16 @@
 
 <div class="term" data-testid="panel-term" class:shown aria-hidden={!shown}>
   <div class="head">
-    <button class="ttl ell" onclick={() => (menu = !menu)}><span class="ic acc">{I.term}</span>{title} {menu ? '▴' : '▾'}{#if term.conn !== 'open'} <span class="warn">· offline</span>{/if}</button>
+    <button class="ttl ell" onclick={() => (menu = !menu)}><Icon n="term" class="acc" /><span class="ell">{title}</span><Icon n={menu ? 'chevDown' : 'chev'} class="chev" />{#if term.conn !== 'open'}<span class="warn">offline</span>{/if}</button>
     <button class="hb" class:on={showRaw} onclick={() => (term.raw = !term.raw)} disabled={term.alt}>{showRaw ? 'blocks' : 'raw'}</button>
-    <button data-testid="term-close" class="hb back" onclick={() => app.close()}>‹ Editor</button>
+    <button data-testid="term-close" class="hb back" onclick={() => app.close()}><Icon n="left" />editor</button>
   </div>
   {#if menu}
     <div class="menu">
       {#each term.shells as s, i}
-        <button class:on={s.id === term.id} onclick={() => { term.switchTo(s.id); menu = false }}><span class="ell">{i + 1}. {s.title || `pwsh · ${s.project || 'root'}`}</span>{#if s.alive === false}<span class="dim">exited</span>{/if}</button>
+        <button class:on={s.id === term.id} onclick={() => { term.switchTo(s.id); menu = false }}><span class="ell"><b class="ix">{i + 1}</b>{s.title || `pwsh · ${s.project || 'root'}`}</span>{#if s.alive === false}<span class="dim">exited</span>{/if}</button>
       {/each}
-      <div class="mrow"><button onclick={() => { term.newShell(); menu = false }}>+ new shell</button><button class="kill" onclick={() => { term.kill(); menu = false }}>kill this shell</button></div>
+      <div class="mrow"><button onclick={() => { term.newShell(); menu = false }}><Icon n="plus" />new shell</button><button class="kill" onclick={() => { term.kill(); menu = false }}>kill this shell</button></div>
     </div>
   {/if}
 
@@ -78,14 +79,14 @@
           {@const p = preview(v)}
           <div class="blk" data-testid="term-block" data-status={v.b.exit == null ? 'running' : v.fails ? 'err' : 'ok'} class:bad={v.fails} class:live={v.b.exit == null}>
             <button class="bh" onclick={() => toggle(v.b)}>
-              <span class="cmd ell"><span class="dim">PS›</span> {v.b.cmd || '(command)'}</span>
-              {#if v.b.exit == null}<span class="run"><span class="ic spin">{I.spin}</span>{dur(v.b)}</span>
-              {:else if v.fails}<span class="no"><span class="ic">{I.times}</span>exit {v.b.exit}{dur(v.b) ? ` · ${dur(v.b)}` : ''}</span>
-              {:else}<span class="ok"><span class="ic">{I.check}</span>{dur(v.b)}</span>{/if}
+              <span class="cmd ell"><Icon n="chev" class="pc" />{v.b.cmd || '(command)'}</span>
+              {#if v.b.exit == null}<span class="run"><Icon n="spin" spin />{dur(v.b)}</span>
+              {:else if v.fails}<span class="no"><Icon n="times" />exit {v.b.exit}{dur(v.b) ? ` · ${dur(v.b)}` : ''}</span>
+              {:else}<span class="ok"><Icon n="check" />{dur(v.b)}</span>{/if}
             </button>
             {#if p.show.length}<pre class="out">{p.show.join('\n')}</pre>{/if}
-            {#if p.folded > 0}<button class="fold" onclick={() => toggle(v.b)}>{v.b.open ? '▴ fold' : `▸ ${p.folded} more lines`}</button>{/if}
-            {#each v.refs as r}<button data-testid="term-ref" class="ref" onclick={() => openRef(r)}><span class="ic">{I.files}</span>{r.w.split('/').slice(1).join('/')}:{r.line}{r.col ? `:${r.col}` : ''} — open</button>{/each}
+            {#if p.folded > 0}<button class="fold" onclick={() => toggle(v.b)}>{v.b.open ? 'fold' : `+${p.folded} lines`}</button>{/if}
+            {#each v.refs as r}<button data-testid="term-ref" class="ref" onclick={() => openRef(r)}><Icon n={fileIcon(r.w)[0]} />{r.w.split('/').slice(1).join('/')}:{r.line}{r.col ? `:${r.col}` : ''}<span class="go">open</span></button>{/each}
           </div>
         {/each}
       </div>
@@ -93,58 +94,63 @@
   </div>
 
   {#if !showRaw}
-    <div class="chips"><span class="hic">{I.history}</span>{#each chips as c}<button data-testid="term-chip" class="key" onpointerdown={keep} onclick={() => term.run(c)}>{c}</button>{/each}</div>
+    <div class="chips"><Icon n="history" class="hic" />{#each chips as c}<button data-testid="term-chip" class="key" onpointerdown={keep} onclick={() => term.run(c)}>{c}</button>{/each}</div>
     <div class="prow">
       <button class="prompt" data-testid="term-input" onpointerdown={keep} onclick={tapType}>
         <span class="pl">{prompt[0]}</span><span class="caret"></span><span class="pr">{prompt[1]}</span>
-        {#if running}<span class="spin">running</span>{/if}
+        {#if running}<span class="runl">running</span>{/if}
       </button>
-      <button class="run key hot" data-testid="term-run" onpointerdown={keep} onclick={() => term.sink.key('Enter')} aria-label="Run">↵</button>
+      <button class="run key hot" data-testid="term-run" onpointerdown={keep} onclick={() => term.sink.key('Enter')} aria-label="Run"><Icon n="ret" /></button>
     </div>
   {/if}
-  <div class="keys">{#each keys as [l, f]}<button class="key" class:on={l === 'Ctrl' && term.ctrl} onpointerdown={keep} onclick={f}>{l}</button>{/each}</div>
+  <div class="keys">{#each keys as [l, f]}<button class="key" class:on={l === 'ctrl' && term.ctrl} onpointerdown={keep} onclick={f}>{#if l[0] === '@'}<Icon n={l.slice(1)} />{:else}{l}{/if}</button>{/each}</div>
 </div>
 
 <style>
   .term { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--hx-night); color: var(--hx-fg);
-    transform: translateY(100%); visibility: hidden; transition: transform .2s ease-out, visibility 0s .2s; font-size: 11px; }
-  .term.shown { transform: none; visibility: visible; transition: transform .2s ease-out; }
-  .head { flex-shrink: 0; height: 26px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); background: linear-gradient(180deg, #2A0E1A, var(--hx-night)); }
-  .ttl { flex: 1; text-align: left; height: 26px; padding-left: 6px; color: var(--hx-muted); }
+    transform: translateY(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; font-size: 11px; }
+  .term.shown { transform: none; visibility: visible; transition: transform .18s ease-out; }
+  /* sheet header: a tab block for the sheet, then plain controls split by hairlines */
+  .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--m); }
+  .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; padding: 0 8px; color: var(--hx-fg); }
+  .ttl :global(.acc) { color: var(--hx-accent); } .ttl :global(.chev) { width: 10px; height: 10px; color: var(--hx-dim); }
   .warn { color: var(--hx-warn); }
-  .hb { height: 26px; padding: 0 8px; color: var(--hx-muted); } .hb.on { color: var(--hx-accent); }
-  .back { color: var(--hx-accent); font-weight: 600; font-size: 12px; }
-  .menu { flex-shrink: 0; display: flex; flex-direction: column; background: var(--hx-surface); border-bottom: 1px solid var(--hx-accent); }
-  .menu button { height: var(--row-h); padding: 0 10px; text-align: left; display: flex; justify-content: space-between; gap: 8px; }
-  .menu button.on { color: var(--hx-accent); font-weight: 600; background: var(--hx-panel); }
-  .mrow { display: flex; } .mrow button { flex: 1; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); }
+  .hb { display: flex; align-items: center; gap: 4px; padding: 0 10px; color: var(--hx-muted); border-left: 1px solid var(--hx-border); } .hb.on { color: var(--hx-accent); }
+  .back { color: var(--ink); background: var(--m); font-weight: 600; font-size: 12px; border-left: 0; }
+  .menu { flex-shrink: 0; display: flex; flex-direction: column; background: var(--hx-bg); border-bottom: 1px solid var(--hx-border); }
+  .menu button { height: var(--row-h); padding: 0 10px 0 0; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 2px solid transparent; }
+  .ix { display: inline-block; width: 22px; text-align: center; color: var(--hx-muted); font-weight: 600; }
+  .menu button.on { font-weight: 600; background: var(--hx-panel); border-left-color: var(--m); }
+  .mrow { display: flex; border-top: 1px solid var(--hx-border); } .mrow button { flex: 1; justify-content: center; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); border-left: 1px solid var(--hx-border); }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
   .xt { position: absolute; inset: 2px 9px; visibility: hidden; overflow: hidden; cursor: pointer; }
   .xt.vis { visibility: visible; }
-  .blocks { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 3px 3px 2px; display: flex; flex-direction: column; gap: 2px; }
+  .blocks { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 3px 2px; display: flex; flex-direction: column; gap: 6px; }
   .hint { padding: 12px 4px; }
-  .blk { background: var(--hx-bg); border: 1px solid #2E1019; border-left: 2px solid var(--hx-add); animation: fade .15s; display: flex; flex-direction: column; flex-shrink: 0; min-width: 0; }
-  .blk.bad { border-left-color: var(--hx-err); background: linear-gradient(90deg, rgba(242,135,159,.07), transparent 40%), var(--hx-bg); }
+  /* a block is a rail in its status colour: green done, red failed, amber running */
+  .blk { border-left: 2px solid var(--hx-add); display: flex; flex-direction: column; flex-shrink: 0; min-width: 0; }
+  .blk.bad { border-left-color: var(--hx-err); }
   .blk.live { border-left-color: var(--hx-warn); }
-  .hic { flex-shrink: 0; align-self: center; color: var(--hx-dim); padding: 0 2px; }
-  .bh { display: flex; justify-content: space-between; gap: 8px; padding: 2px 5px; text-align: left; min-height: 20px; }
-  .cmd { font-weight: 600; } .ok .ic, .no .ic, .run .ic { margin-right: 2px; } .ok { color: var(--hx-add); white-space: nowrap; } .no { color: var(--hx-err); white-space: nowrap; } .run { color: var(--hx-warn); white-space: nowrap; }
-  .out { margin: 0; padding: 0 5px 2px; font: inherit; line-height: 15px; color: #D9B6C1; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; min-width: 0; }
-  .fold { text-align: left; padding: 0 5px 2px; color: var(--hx-muted); }
-  .ref { text-align: left; padding: 1px 5px 3px; color: var(--hx-accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-  .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 2px 3px; overflow-x: auto; }
+  .chips :global(.hic) { flex-shrink: 0; align-self: center; color: var(--hx-dim); margin: 0 3px; }
+  .bh { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 5px 0 4px; text-align: left; min-height: 20px; background: var(--hx-bg); }
+  .cmd { font-weight: 600; display: flex; align-items: center; gap: 3px; } .cmd :global(.pc) { width: 10px; height: 10px; color: var(--hx-accent); }
+  .ok, .no, .run { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 10px; }
+  .ok { color: var(--hx-add); } .no { color: var(--hx-err); font-weight: 600; } .run { color: var(--hx-warn); }
+  .out { margin: 0; padding: 2px 6px 2px; font: inherit; line-height: 15px; color: #D9B6C1; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; min-width: 0; }
+  .fold { text-align: left; padding: 0 6px 2px; color: var(--hx-muted); font-size: 10px; }
+  .ref { display: flex; align-items: center; gap: 5px; text-align: left; padding: 2px 6px 3px; color: var(--hx-accent); overflow-wrap: anywhere; }
+  .ref .go { margin-left: auto; padding: 0 6px; font-size: 10px; color: var(--ink); background: var(--hx-accent); }
+  .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; border-top: 1px solid var(--hx-border); }
   .chips button { flex-shrink: 0; height: 26px; padding: 0 8px; white-space: nowrap; }
-  .prow { flex-shrink: 0; display: flex; gap: var(--gap); margin: 0 3px 2px; }
-  .run { width: var(--key-h); flex-shrink: 0; font-size: 15px; font-weight: 600; }
-  .prompt:focus-within, .prompt:active { border-color: var(--hx-accent); }
-  .prompt { flex: 1; min-width: 0; min-height: 28px; padding: 5px 6px; background: var(--hx-bg); border: 1px solid var(--hx-border); text-align: left;
+  .prow { flex-shrink: 0; display: flex; gap: var(--gap); margin: 0 3px 3px; }
+  .run.key { width: var(--key-h); display: grid; place-items: center; }
+  .prompt { flex: 1; min-width: 0; min-height: 28px; padding: 5px 6px; background: var(--hx-bg); border: 1px solid var(--hx-border); border-left: 2px solid var(--m); text-align: left;
     white-space: pre-wrap; word-break: break-all; line-height: 16px; position: relative; font-size: 12px; }
-  .caret { display: inline-block; width: 2px; height: 14px; margin: 0 -1px; vertical-align: -2px; background: var(--hx-accent); }
-  .pr { color: var(--hx-fg); } .pl { color: var(--hx-fg); }
-  .spin { position: absolute; right: 6px; top: 7px; color: var(--hx-warn); font-size: 10px; }
-  .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-bg); border-top: 1px solid var(--hx-border); }
-  .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; }
-  .keys button.on { background: linear-gradient(180deg, #964A65, #843D57); border-color: var(--hx-accent); }
+  .prompt:focus-within, .prompt:active { border-color: var(--m); }
+  .caret { display: inline-block; width: 2px; height: 14px; margin: 0 -1px; vertical-align: -2px; background: var(--m); }
+  .runl { position: absolute; right: 6px; top: 7px; color: var(--hx-warn); font-size: 10px; }
+  .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
+  .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; display: grid; place-items: center; }
   :global(.xterm) { height: 100%; } :global(.xterm .xterm-viewport) { background: transparent !important; overflow-y: auto !important; }
   :global(.xterm .xterm-screen) { max-width: 100%; }
 </style>

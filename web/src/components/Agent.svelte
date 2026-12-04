@@ -6,7 +6,7 @@
   import { agentTerm as t } from '../lib/term.svelte.js'
   import { app } from '../lib/app.svelte.js'
   import { focusKeyboard, keep } from '../lib/keyboard.js'
-  import { I } from '../lib/icons.js'
+  import Icon from './Icon.svelte'
   let { shown } = $props()
 
   let xel = $state()
@@ -37,41 +37,41 @@
   function te() { y0 = null; if (!moved) tapType() }
 
   const keys = [
-    ['Esc', () => t.sink.key('Escape')], ['Ctrl', () => (t.ctrl = !t.ctrl)], ['Tab', () => t.sink.key('Tab')],
-    ['↑', () => t.sink.key('Up')], ['↓', () => t.sink.key('Down')], ['←', () => t.sink.key('Left')], ['→', () => t.sink.key('Right')],
-    ['⏎', () => t.sink.key('Enter')], ['nl', () => t.send('\n')], ['/', () => t.send('/')], ['@', () => t.send('@')], ['!', () => t.send('!')],
-    ['^X', () => t.send('\x18')], ['^P', () => t.send('\x10')], ['^C', () => t.send('\x03')], ['PgUp', () => t.send('\x1b[5~')], ['PgDn', () => t.send('\x1b[6~')],
+    ['esc', () => t.sink.key('Escape')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.sink.key('Tab')],
+    ['@up', () => t.sink.key('Up')], ['@down', () => t.sink.key('Down')], ['@left', () => t.sink.key('Left')], ['@right', () => t.sink.key('Right')],
+    ['@ret', () => t.sink.key('Enter')], ['nl', () => t.send('\n')], ['/', () => t.send('/')], ['@', () => t.send('@')], ['!', () => t.send('!')],
+    ['C-x', () => t.send('\x18')], ['C-p', () => t.send('\x10')], ['C-c', () => t.send('\x03')], ['pgup', () => t.send('\x1b[5~')], ['pgdn', () => t.send('\x1b[6~')],
   ]
 </script>
 
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
-    <span class="ttl ell"><span class="ic acc">{I.agent}</span>opencode <span class="dim">· .devlogs{size ? ` · ${size}` : ''}</span>{#if t.conn !== 'open'} <span class="warn">· {t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
-    <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A−</button>
+    <span class="ttl"><Icon n="agent" class="acc" /><span class="ell">opencode <span class="dim">.devlogs</span></span>{#if size}<span class="sz">{size}</span>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
+    <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A-</button>
     <button class="hb" data-testid="agent-zoom-in" onclick={() => t.zoom(1)} aria-label="Bigger text">A+</button>
-    <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart opencode">↻</button>
-    <button data-testid="agent-close" class="hb back" onclick={() => app.close()}>‹ Editor</button>
+    <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart opencode"><Icon n="refresh" /></button>
+    <button data-testid="agent-close" class="hb back" onclick={() => app.close()}><Icon n="left" />editor</button>
   </div>
   <div class="body" ontouchstart={ts} ontouchmove={tm} ontouchend={te}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="xt" data-testid="agent-screen" bind:this={xel} onclick={tapType}></div>
   </div>
-  <div class="keys">{#each keys as [l, f]}<button class="key" class:on={l === 'Ctrl' && t.ctrl} class:hot={l === '⏎'} onpointerdown={keep} onclick={f}>{l}</button>{/each}</div>
+  <div class="keys">{#each keys as [l, f]}<button class="key" class:on={l === 'ctrl' && t.ctrl} class:hot={l === '@ret'} onpointerdown={keep} onclick={f}>{#if l[0] === '@' && l.length > 1}<Icon n={l.slice(1)} />{:else}{l}{/if}</button>{/each}</div>
 </div>
 
 <style>
   .agent { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--hx-night); color: var(--hx-fg);
-    transform: translateY(100%); visibility: hidden; transition: transform .2s ease-out, visibility 0s .2s; font-size: 11px; }
-  .agent.shown { transform: none; visibility: visible; transition: transform .2s ease-out; }
-  .head { flex-shrink: 0; height: 26px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); background: linear-gradient(180deg, #2A0E1A, var(--hx-night)); }
-  .ttl { flex: 1; min-width: 0; padding-left: 6px; color: var(--hx-fg); font-weight: 600; }
-  .ttl .dim { font-weight: 400; }
+    transform: translateY(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; font-size: 11px; }
+  .agent.shown { transform: none; visibility: visible; transition: transform .18s ease-out; }
+  .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--m); }
+  .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; }
+  .ttl :global(.acc) { color: var(--hx-accent); }
+  .ttl .dim { font-weight: 400; } .sz { font-size: 10px; color: var(--hx-dim); font-weight: 400; }
   .warn { color: var(--hx-warn); font-weight: 400; }
-  .hb { height: 26px; padding: 0 7px; color: var(--hx-muted); flex-shrink: 0; }
-  .back { color: var(--hx-accent); font-weight: 600; font-size: 12px; }
+  .hb { display: flex; align-items: center; gap: 4px; padding: 0 9px; color: var(--hx-muted); border-left: 1px solid var(--hx-border); flex-shrink: 0; }
+  .back { color: var(--ink); background: var(--m); font-weight: 600; font-size: 12px; border-left: 0; }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
   .xt { position: absolute; inset: 2px 3px; overflow: hidden; cursor: pointer; }
-  .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-bg); border-top: 1px solid var(--hx-border); }
-  .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; }
-  .keys button.on { background: linear-gradient(180deg, #964A65, #843D57); border-color: var(--hx-accent); }
+  .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
+  .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; display: grid; place-items: center; }
 </style>
