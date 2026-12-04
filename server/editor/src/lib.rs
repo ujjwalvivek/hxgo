@@ -20,7 +20,7 @@ use futures_util::{SinkExt, StreamExt};
 use hxgo_common::{Ctx, Event};
 use parking_lot::Mutex;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,10 +115,20 @@ fn spawn_background(sh: Arc<Shared>) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut n: u64 = 0;
+        let mut last_lsp = Value::Null;
         loop {
             tick.tick().await;
             n += 1;
-            s.ed.lock().sync_lsp();
+            let lsp_now = {
+                let mut ed = s.ed.lock();
+                ed.sync_lsp();
+                ed.lsp_status()
+            };
+            // Server state and $/progress changes reach the client at most 4 times a second.
+            if lsp_now != last_lsp {
+                last_lsp = lsp_now;
+                let _ = s.tx.send(Push::Frame);
+            }
             if n % 4 == 0 {
                 persist(&s);
             }

@@ -125,7 +125,8 @@ Errors come back as `msg` with level `error`.
  ],
  "sels":[{"l":5,"from":19,"to":38}],
  "cursors":[{"l":5,"c":37,"primary":true}],
- "status":{"pos":"6:38","sel":"macro call","sels":1,"msg":"","diags":{"e":0,"w":1}},
+ "status":{"pos":"6:38","sel":"macro call","sels":1,"msg":"","diags":{"e":0,"w":1},
+           "lsp":{"name":"rust-analyzer","state":"ready","detail":"","progress":null}},
  "diags":[{"l":3,"from":8,"to":12,"sev":"warning","msg":"`path` could be a &str const"}]}
 ```
 - `doc.id` is stable per open buffer; `doc.rev` increases on every text change of that buffer (undo included), so the
@@ -146,6 +147,12 @@ Errors come back as `msg` with level `error`.
   same line, clipped to its end for multi-line ranges). Positions follow edits until the server sends fresh ones.
 - `status.diag`: message of the diagnostic under the primary cursor, else the worst on the cursor line, else `""`.
 - `status.diags`: `{e, w}` error and warning counts for the whole document.
+- `status.lsp`: language server of the current buffer, or null (scratch buffer, or a language hxgo has no server for):
+  `{"name":"rust-analyzer","state":"starting|ready|error|none","detail":"…","progress":"Indexing · 16/21 (std) · 76%"|null}`.
+  `name` is the preferred server (the one requests go to). `none` = not installed, `detail` is the install command
+  (e.g. `npm i -g pyright`). `error` = it failed to start or died, `detail` says why (its last stderr line when it has one).
+  `detail` is `""` while starting or ready. `progress` is the latest active `$/progress` work ("title · message · pct%").
+  Changes to this field push a frame on their own, at most 4 per second.
 - `sels`: per-line highlighted ranges for **every** selection, clipped to the viewport; `to` exclusive. A selection that
   covers a whole line including its newline gets `to = text.length + 1` so the client can paint the EOL cell.
 - `cursors`: the head of each selection (Helix: cursor is the char under the head, block cursor in normal mode, bar in insert).

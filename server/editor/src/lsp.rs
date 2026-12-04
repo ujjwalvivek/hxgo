@@ -36,6 +36,36 @@ pub enum Event {
     Exited { name: String },
 }
 
+/// Why a document has no running server (`status.lsp` with state `none` or `error`).
+#[derive(Debug, Clone)]
+pub struct Fallback {
+    pub name: String,
+    pub state: &'static str,
+    pub detail: String,
+}
+
+/// Install command shown when a server is missing.
+pub fn install_hint(name: &str) -> &'static str {
+    match name {
+        "rust-analyzer" => "rustup component add rust-analyzer",
+        "tsgo" | "typescript-language-server" => "npm i -g typescript",
+        "vscode-html-language-server" | "vscode-css-language-server" | "vscode-json-language-server" => {
+            "npm i -g vscode-langservers-extracted"
+        }
+        "pyright" => "npm i -g pyright",
+        "zls" => "winget install zigtools.zls",
+        "marksman" => "winget install Artempyanykh.Marksman",
+        _ => "",
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum State {
+    Starting,
+    Ready,
+    Error,
+}
+
 pub struct Server {
     pub name: String,
     pub root: PathBuf,
@@ -47,11 +77,31 @@ pub struct Server {
     dynamic: Mutex<std::collections::HashSet<String>>,
     pub alive: AtomicBool,
     settings: Option<Value>,
+    state: Mutex<(State, String)>,
+    /// Active `$/progress` work: (token, title, display text).
+    progress: Mutex<Vec<(String, String, String)>>,
+    /// Last non-empty stderr line, shown when the server dies.
+    stderr_tail: Mutex<String>,
 }
 
 impl Server {
     pub fn ready(&self) -> bool {
         self.caps.get().is_some() && self.alive.load(Ordering::Relaxed)
+    }
+
+    /// (state, detail, progress) for `status.lsp`.
+    pub fn status(&self) -> (State, String, Option<String>) {
+        let (st, detail) = self.state.lock().clone();
+        let progress = self.progress.lock().last().map(|(_, _, t)| t.clone());
+        (st, detail, progress)
+    }
+
+    fn fail(&self, why: String) {
+        let mut st = self.state.lock();
+        if st.0 != State::Error {
+            *st = (State::Error, why);
+        }
+        self.progress.lock().clear();
     }
 
     pub fn caps(&self) -> &Value {
@@ -135,13 +185,14 @@ fn spawn(
         .current_dir(root)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let mut child = c.spawn()?;
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let server = Arc::new(Server {
         name: name.to_string(),
@@ -153,6 +204,20 @@ fn spawn(
         dynamic: Mutex::new(Default::default()),
         alive: AtomicBool::new(true),
         settings,
+        state: Mutex::new((State::Starting, String::new())),
+        progress: Mutex::new(Vec::new()),
+        stderr_tail: Mutex::new(String::new()),
+    });
+
+    let s = server.clone();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let line = line.trim();
+            if !line.is_empty() {
+                *s.stderr_tail.lock() = line.chars().take(200).collect();
+            }
+        }
     });
 
     tokio::spawn(async move {
@@ -174,6 +239,10 @@ fn spawn(
             handle_incoming(&s, &ev, msg);
         }
         s.alive.store(false, Ordering::Relaxed);
+        // Give the stderr reader a moment to catch the last line.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let tail = s.stderr_tail.lock().clone();
+        s.fail(if tail.is_empty() { "exited".to_string() } else { format!("exited: {tail}") });
         for (_, p) in s.pending.lock().drain() {
             let _ = p.send(Err(format!("{} exited", s.name)));
         }
@@ -195,7 +264,7 @@ fn spawn(
             "capabilities": {
                 "general": {"positionEncodings": ["utf-16"]},
                 "workspace": {"configuration": true, "workspaceFolders": true},
-                "window": {"workDoneProgress": false},
+                "window": {"workDoneProgress": true},
                 "textDocument": {
                     "synchronization": {"didSave": true},
                     "publishDiagnostics": {"relatedInformation": false, "versionSupport": true},
@@ -209,6 +278,12 @@ fn spawn(
         match s.request("initialize", params).await {
             Ok(r) => {
                 let _ = s.caps.set(r.get("capabilities").cloned().unwrap_or(json!({})));
+                {
+                    let mut st = s.state.lock();
+                    if st.0 == State::Starting {
+                        *st = (State::Ready, String::new());
+                    }
+                }
                 s.notify("initialized", json!({}));
                 if let Some(settings) = &s.settings {
                     s.notify("workspace/didChangeConfiguration", json!({"settings": settings}));
@@ -217,6 +292,7 @@ fn spawn(
             }
             Err(e) => {
                 tracing::warn!("{}: initialize failed: {e}", s.name);
+                s.fail(format!("initialize failed: {e}"));
                 s.alive.store(false, Ordering::Relaxed);
             }
         }
@@ -281,6 +357,33 @@ fn handle_incoming(s: &Server, ev: &mpsc::UnboundedSender<Event>, msg: Value) {
             };
             s.reply(id, result);
         }
+        (Some("$/progress"), None) => {
+            let params = msg.get("params").cloned().unwrap_or(Value::Null);
+            let token = match params.get("token") {
+                Some(Value::String(t)) => t.clone(),
+                Some(t) => t.to_string(),
+                None => return,
+            };
+            let v = params.get("value").cloned().unwrap_or(Value::Null);
+            let mut list = s.progress.lock();
+            match v.get("kind").and_then(Value::as_str) {
+                Some("begin") | Some("report") => {
+                    let title = v
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .or_else(|| list.iter().find(|e| e.0 == token).map(|e| e.1.clone()))
+                        .unwrap_or_default();
+                    let text = progress_text(&title, v.get("message").and_then(Value::as_str), v.get("percentage").and_then(Value::as_u64));
+                    match list.iter_mut().find(|e| e.0 == token) {
+                        Some(e) => e.2 = text,
+                        None => list.push((token, title, text)),
+                    }
+                }
+                Some("end") => list.retain(|e| e.0 != token),
+                _ => {}
+            }
+        }
         (Some("textDocument/publishDiagnostics"), None) => {
             let params = msg.get("params").cloned().unwrap_or(Value::Null);
             let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
@@ -291,6 +394,21 @@ fn handle_incoming(s: &Server, ev: &mpsc::UnboundedSender<Event>, msg: Value) {
         }
         _ => {}
     }
+}
+
+/// "Indexing · 5/120 (core) · 4%" (title, message, percentage; any may be missing).
+pub fn progress_text(title: &str, message: Option<&str>, pct: Option<u64>) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !title.is_empty() {
+        parts.push(title.to_string());
+    }
+    if let Some(m) = message.filter(|m| !m.is_empty()) {
+        parts.push(m.to_string());
+    }
+    if let Some(p) = pct {
+        parts.push(format!("{p}%"));
+    }
+    parts.join(" · ")
 }
 
 /// Per-document attachment to one server.
@@ -362,10 +480,10 @@ impl Manager {
     /// Servers for a file: every installed server listed for its language (like Helix), in
     /// preference order; requests go to the first one with the capability. `project` is the
     /// project folder; the root is the topmost folder with a root marker below it.
-    pub fn attach(&mut self, loader: &Loader, lang: Language, path: &Path, project: &Path) -> Vec<Attach> {
+    pub fn attach(&mut self, loader: &Loader, lang: Language, path: &Path, project: &Path) -> (Vec<Attach>, Option<Fallback>) {
         let cfg = loader.language(lang).config();
         if !LANGUAGES.contains(&cfg.language_id.as_str()) || tokio::runtime::Handle::try_current().is_err() {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let mut candidates: Vec<(String, String, Vec<String>, HashMap<String, String>, Option<Value>)> = cfg
             .language_servers
@@ -391,6 +509,11 @@ impl Manager {
             }
         }
         let root = find_root(path, project, &cfg.roots);
+        let mut fallback = candidates.first().map(|c| Fallback {
+            name: c.0.clone(),
+            state: "none",
+            detail: install_hint(&c.0).to_string(),
+        });
         for (name, cmd, args, env, mut settings) in candidates {
             if self.missing.get(&cmd).copied().unwrap_or(false) {
                 continue;
@@ -413,6 +536,9 @@ impl Manager {
                     }
                     Err(e) => {
                         tracing::warn!("starting {name}: {e}");
+                        if fallback.as_ref().is_some_and(|f| f.state == "none") {
+                            fallback = Some(Fallback { name: name.clone(), state: "error", detail: format!("could not start: {e}") });
+                        }
                         continue;
                     }
                 },
@@ -420,7 +546,10 @@ impl Manager {
             let language_id = cfg.language_server_language_id.clone().unwrap_or_else(|| cfg.language_id.clone());
             out.push(Attach { server, language_id, opened: false, synced_rev: 0, version: 0 });
         }
-        out
+        if !out.is_empty() {
+            fallback = None;
+        }
+        (out, fallback)
     }
 }
 
@@ -586,6 +715,13 @@ pub fn strip_snippet(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_text_joins_parts() {
+        assert_eq!(progress_text("Indexing", Some("5/120"), Some(4)), "Indexing · 5/120 · 4%");
+        assert_eq!(progress_text("Loading", None, None), "Loading");
+        assert_eq!(progress_text("", None, Some(40)), "40%");
+    }
 
     #[test]
     fn npm_shims_resolve_to_cmd() {

@@ -80,6 +80,8 @@ pub struct Doc {
     pub disk_mtime: Option<SystemTime>,
     /// Language servers this buffer is synced with.
     pub lsp: Vec<lsp::Attach>,
+    /// Set when the language has servers but none runs (not installed, or failed to start).
+    pub lsp_fallback: Option<lsp::Fallback>,
     /// Diagnostics from the language servers, in char offsets (mapped through edits).
     pub diags: Vec<Diag>,
 }
@@ -157,6 +159,7 @@ impl Doc {
             diff_dirty: Some(Instant::now() - std::time::Duration::from_secs(10)),
             disk_mtime,
             lsp: Vec::new(),
+            lsp_fallback: None,
             diags: Vec::new(),
             text,
         };
@@ -586,10 +589,38 @@ impl Editor {
         let Ok(rel) = path.strip_prefix(&self.root) else { return };
         let Some(project) = rel.components().next() else { return };
         let project = self.root.join(project);
-        doc.lsp = mgr.attach(&self.loader, lang, &path, &project);
+        (doc.lsp, doc.lsp_fallback) = mgr.attach(&self.loader, lang, &path, &project);
         let rev = doc.rev;
         for a in doc.lsp.iter_mut() {
             a.sync(&path, &doc.text, rev);
+        }
+    }
+
+    /// `status.lsp` for the current buffer: the preferred running server, else why there is none.
+    pub fn lsp_status(&self) -> Value {
+        let doc = self.doc();
+        if doc.path.is_none() {
+            return Value::Null;
+        }
+        let pick = doc
+            .lsp
+            .iter()
+            .find(|a| a.server.ready())
+            .or_else(|| doc.lsp.iter().find(|a| a.server.alive.load(std::sync::atomic::Ordering::Relaxed)))
+            .or(doc.lsp.first());
+        if let Some(a) = pick {
+            let (st, detail, _) = a.server.status();
+            let state = match st {
+                lsp::State::Starting => "starting",
+                lsp::State::Ready => "ready",
+                lsp::State::Error => "error",
+            };
+            let progress = doc.lsp.iter().find_map(|a| a.server.status().2);
+            return json!({"name": a.server.name, "state": state, "detail": detail, "progress": progress});
+        }
+        match &doc.lsp_fallback {
+            Some(f) => json!({"name": f.name, "state": f.state, "detail": f.detail, "progress": null}),
+            None => Value::Null,
         }
     }
 
