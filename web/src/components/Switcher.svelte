@@ -35,7 +35,7 @@
     ['goto line start', '0', run('goto_line_start')], ['goto first char', '^', run('goto_first_nonwhitespace')], ['goto line end', '$', run('goto_line_end')],
     ['page up', 'C-b', run('page_up')], ['page down', 'C-f', run('page_down')], ['half page up', 'C-u', run('half_page_up')], ['half page down', 'C-d', run('half_page_down')],
     ['next buffer', 'swipe left', () => editor.cycleBuffer(1)], ['previous buffer', 'swipe right', () => editor.cycleBuffer(-1)],
-    ['toggle haptics', '', () => { ui.haptics = !ui.haptics; app.say(`haptics ${ui.haptics ? 'on' : 'off'}`) }],
+    ['toggle haptics', '', () => { ui.haptics = !ui.haptics; editor.msg = { level: 'info', text: `haptics ${ui.haptics ? 'on' : 'off'}`, at: Date.now() } }],
     ['hover docs', '', () => editor.cmd('hover')], ['goto definition', 'gd', run('goto_definition')],
     ['reload file', ':reload', () => editor.command('reload')], ['close buffer', ':bc', () => editor.command('bc')],
   ]
@@ -60,11 +60,17 @@
     const g = ++gen
     t = setTimeout(async () => {
       busy = true
-      try { const r = await api('/api/switch', { q, limit: 40, extra: ex }); if (g === gen) found = r.items || [] }
+      try { const r = await api('/api/switch', { q, limit: 40, extra: ex }); if (g === gen) found = exactFirst(r.items || [], q) }
       catch { if (g === gen) found = ex.filter((x) => x.label.toLowerCase().includes(q.toLowerCase())) }
       finally { if (g === gen) busy = false }
     }, 90)
   })
+
+  // a command typed out in full ("save", "next buffer") is what Enter runs, ahead of fuzzy file hits
+  function exactFirst(items, q) {
+    const i = items.findIndex((x) => x.kind === 'command' && x.label.toLowerCase() === q.toLowerCase())
+    return i > 0 ? [items[i], ...items.slice(0, i), ...items.slice(i + 1)] : items
+  }
 
   // nothing typed: buffers, then repos, then the commands
   const idle = $derived([...buffers, ...(app.repos || []).map((r) => ({ kind: 'repo', label: r.name, project: r.name, branch: r.branch })),
