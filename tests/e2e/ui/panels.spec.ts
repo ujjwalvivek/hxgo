@@ -133,6 +133,8 @@ test.describe('git panel', () => {
   test('commit and push from the phone', async ({ page, app, ed }) => {
     const api = new Api()
     const name = `ui-${Date.now().toString(36)}.txt`
+    // gamma is shared by every project and the protocol git tests: start level with its remote
+    git(disk('gamma'), 'push', '-q', '-f', 'origin', 'HEAD:main')
     writeDisk(`gamma/${name}`, 'from the phone\n')
     await show(ed, app, 'gamma/a.txt')
     await app.key('files').tap()
@@ -217,7 +219,8 @@ test.describe('agent', () => {
     await expect(app.agent.panel).toBeVisible()
     await expect.poll(async () => (await app.agent.panel.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(page.viewportSize()!.width - 1)
     await expect(app.agent.screen).toBeVisible()
-    for (const b of [app.agent.zoomIn, app.agent.zoomOut, app.agent.restart, app.agent.close]) await expect(b).toBeInViewport({ ratio: 1 })
+    // 0.99: fractional viewport heights leave a sub-pixel sliver outside on some phones
+    for (const b of [app.agent.zoomIn, app.agent.zoomOut, app.agent.restart, app.agent.close]) await expect(b).toBeInViewport({ ratio: 0.99 })
     await expect.poll(() => padBlocked(page)).toBe(true) // after the slide-in
     await app.agent.close.tap()
     await expect(app.agent.panel).toBeHidden()
