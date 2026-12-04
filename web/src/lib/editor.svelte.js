@@ -12,6 +12,9 @@ class Editor {
   conn = $state('connecting')
   msg = $state(null)            // {level,text,at}
   buffers = $state.raw(null)    // reply to {t:'buffers'}
+  completion = $state.raw(null) // {l, from, to, items} while the popup is up (insert mode)
+  hover = $state(null)          // markdown from the language server, until dismissed
+  #ct = 0
   base = null                   // last frame from the server
   queue = loadQueue()           // unacked [{seq, m}]
   pending = $state(this.queue.length)  // unacked count, for the status bar
@@ -37,6 +40,8 @@ class Editor {
     if (m.t === 'frame') return this.onFrame(m)
     if (m.t === 'msg') { this.msg = { level: m.level || 'info', text: m.text, at: Date.now() }; return }
     if (m.t === 'buffers') { this.buffers = m.items || []; return }
+    if (m.t === 'completion') { this.completion = this.view?.mode === 'insert' && m.items?.length ? m : null; return }
+    if (m.t === 'hover') { this.hover = m.text || null; return }
   }
 
   onFrame(f) {
@@ -48,6 +53,7 @@ class Editor {
       if (this.queue.length) { this.queue = this.queue.filter((q) => q.seq > f.ack); this.saveQueue() }
     }
     this.base = f
+    if (f.mode !== 'insert' && this.completion) this.completion = null
     this.view = this.replay(f)
   }
 
@@ -74,8 +80,18 @@ class Editor {
   }
 
   // --- API used by the UI
-  input(text) { if (text) this.push({ t: 'input', text }) }
-  key(key) { this.push({ t: 'key', key }) }
+  input(text) {
+    if (!text) return
+    this.push({ t: 'input', text })
+    // completion follows typing: word chars and member access ask again, anything else closes it
+    if (/[\w.:]$/.test(text)) this.askCompletion(); else this.completion = null
+  }
+  key(key) {
+    this.push({ t: 'key', key })
+    if (key === 'Backspace' && this.completion) this.askCompletion(); else this.completion = null
+  }
+  askCompletion() { clearTimeout(this.#ct); this.#ct = setTimeout(() => this.view?.mode === 'insert' && this.sock?.send({ t: 'complete' }), 120) }
+  acceptCompletion(index) { this.completion = null; clearTimeout(this.#ct); this.push({ t: 'complete_accept', index }) }
   cmd(name, count = 1) { this.send({ t: 'cmd', name, count }) }
   open(path, line) { this.send(line == null ? { t: 'open', path } : { t: 'open', path, line }) }
   tap(line, col) { this.send({ t: 'tap', line, col }) }

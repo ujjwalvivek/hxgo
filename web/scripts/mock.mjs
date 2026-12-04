@@ -274,6 +274,7 @@ server.on('upgrade', (req, sock, head) => {
         const m = JSON.parse(d)
         if (m.t === 'hello') { client = m.client || 'anon'; ed.rows = m.rows || 30 }
         else if (m.t === 'resize') ed.rows = m.rows
+        else if (m.t === 'cmd' && m.name === 'hover') return ws.send(JSON.stringify({ t: 'hover', text: '```rust\nlet path: &str\n```\nA string slice. The file the notes are read from.' }))
         else if (m.t === 'cmd') cmd(m.name)
         else if (m.t === 'input' || m.t === 'key') {
           if (m.seq <= (ed.acks[client] || 0)) return
@@ -282,6 +283,9 @@ server.on('upgrade', (req, sock, head) => {
         } else if (m.t === 'tap') { ed.cur = { l: m.line, c: m.col }; ed.sel = null; clamp() }
         else if (m.t === 'scroll') ed.top = Math.max(0, Math.min(ed.lines.length - 1, m.top))
         else if (m.t === 'command') { if (m.line === 'w') { ed.modified = false; ws.send(JSON.stringify({ t: 'msg', level: 'info', text: `saved ${ed.path}` })) } else ws.send(JSON.stringify({ t: 'msg', level: 'warn', text: `mock: :${m.line}` })) }
+        else if (m.t === 'complete') { const t = ed.lines[ed.cur.l].slice(0, ed.cur.c); const w = (t.match(/\w*$/) || [''])[0]; const all = [['lines', 'fn(&self) -> Lines', 2], ['len', 'fn(&self) -> usize', 2], ['last', 'fn(self) -> Option', 2], ['let', '', 14], ['loop', '', 14]]; const items = all.filter(([x]) => x.startsWith(w)).map(([label, detail, kind]) => ({ label, detail, kind })); ed.comp = { from: ed.cur.c - w.length, items }; return ws.send(JSON.stringify({ t: 'completion', l: ed.cur.l, from: ed.cur.c - w.length, to: ed.cur.c, items })) }
+        else if (m.t === 'complete_accept') { const it = ed.comp?.items[m.index]; if (it) { const t = ed.lines[ed.cur.l]; ed.lines[ed.cur.l] = t.slice(0, ed.comp.from) + it.label + t.slice(ed.cur.c); ed.cur.c = ed.comp.from + it.label.length; ed.modified = true } if (m.seq) ed.acks[client] = Math.max(ed.acks[client] || 0, m.seq) }
+        else if (m.t === 'cmd' && m.name === 'hover') return ws.send(JSON.stringify({ t: 'hover', text: '```rust\nlet path: &str\n```\nA string slice. The file the notes are read from.' }))
         else if (m.t === 'switch') { const pth = m.id === 2 ? 'notes-cli/Cargo.toml' : 'notes-cli/src/main.rs'; ed.path = pth; ed.lines = (FILES[pth] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
         else if (m.t === 'open') { ed.path = m.path; ed.lines = (FILES[m.path] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: m.line || 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
         else if (m.t === 'buffers') return ws.send(JSON.stringify({ t: 'buffers', items: [{ path: ed.path, name: path.basename(ed.path), modified: ed.modified, current: true }, { path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', modified: false, current: false }] }))

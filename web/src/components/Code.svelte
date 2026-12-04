@@ -18,6 +18,8 @@
     for (const [a, b] of hl) { cuts.add(Math.min(a, len)); cuts.add(Math.min(b, len)) }
     for (const s of sels) { cuts.add(Math.min(s.from, len)); cuts.add(Math.min(s.to, len)) }
     for (const c of curs) if (c.c < len) { cuts.add(c.c); cuts.add(c.c + (/[\uD800-\uDBFF]/.test(t[c.c]) ? 2 : 1)) }
+    const dg = (v.diags || []).filter((d) => d.l === n)
+    for (const d of dg) { cuts.add(Math.min(d.from, len)); cuts.add(Math.min(Math.max(d.to, d.from + 1), len)) }
     const xs = [...cuts].filter((x) => x >= 0 && x <= len).sort((a, b) => a - b)
     const out = []
     for (let i = 0; i < xs.length - 1; i++) {
@@ -25,7 +27,8 @@
       if (b <= a) continue
       const h = hl.find(([x, y]) => x <= a && a < y)
       const cur = curs.find((c) => c.c === a)
-      out.push({ a, s: t.slice(a, b), k: h ? 's-' + h[2] : '', sel: sels.some((s) => s.from <= a && a < s.to), cur: !!cur, pri: !!cur?.primary })
+      const d = dg.find((x) => x.from <= a && a < Math.max(x.to, x.from + 1))
+      out.push({ a, s: t.slice(a, b), k: (h ? 's-' + h[2] : '') + (d ? ' sq sq-' + d.sev : ''), sel: sels.some((s) => s.from <= a && a < s.to), cur: !!cur, pri: !!cur?.primary })
     }
     // the end-of-line cell: cursor past the last char, or a selection covering the newline
     const ec = curs.find((c) => c.c >= len)
@@ -149,4 +152,8 @@
   .s-operator { color: var(--s-operator); } .s-attribute { color: var(--s-attribute); } .s-tag { color: var(--s-tag); } .s-macro { color: var(--s-macro); }
   .s-namespace { color: var(--s-namespace); } .s-label { color: var(--s-label); } .s-escape { color: var(--s-escape); } .s-special { color: var(--s-special); }
   .s-error { color: var(--s-error); text-decoration: underline wavy; }
+  /* language-server squiggles, coloured by severity */
+  .sq { text-decoration: underline wavy 1px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+  .sq-error { text-decoration-color: var(--hx-err); } .sq-warning { text-decoration-color: var(--hx-warn); }
+  .sq-info, .sq-hint { text-decoration-color: var(--hx-muted); text-decoration-style: dotted; }
 </style>

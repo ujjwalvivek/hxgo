@@ -17,6 +17,8 @@
   import Agent from './components/Agent.svelte'
   import Splash from './components/Splash.svelte'
   import Elsewhere from './components/Elsewhere.svelte'
+  import Complete from './components/Complete.svelte'
+  import Hover from './components/Hover.svelte'
 
   ui.boot()
 
@@ -84,7 +86,7 @@
   <TopBar />
   <div class="main">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="ed" onclick={codeTap}><Code /><Splash /></div>
+    <div class="ed" onclick={codeTap}><Code /><Splash /><Hover /></div>
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->
@@ -93,6 +95,7 @@
     {:else if menu}
       <Menu onClose={closeMenu} onInsert={enterInsert} />
     {:else if mode === 'insert'}
+      <Complete />
       <KeyRow onEsc={esc} />
     {:else}
       <Pad onInsert={enterInsert} onPrompt={(p) => { blurKeyboard(); prompt = p }} onMenu={() => { menu = 'switch'; focusKeyboard(switchSink) }} onSheet={openSheet} />
