@@ -31,8 +31,8 @@ Only one client is expected; if two connect, both get frames.
 
 | msg | meaning |
 |---|---|
-| `{"t":"hello","rows":R,"cols":C}` | first message after connect. Server replies with a full frame of the current buffer (or a scratch buffer if none). |
-| `{"t":"resize","rows":R,"cols":C}` | viewport changed (keyboard opened, rotation). `rows` = how many **doc lines** fit with no wrapping. |
+| `{"t":"hello","rows":R,"cols":C,"client":"<uuid>","last_seq":N}` | first message after connect. `client` is a stable id (localStorage), `last_seq` the highest seq the client has sent. Server replies with a full frame of the current buffer (or a scratch buffer if none). `client`/`last_seq` are optional. |
+| `{"t":"resize","rows":R,"cols":C}` | viewport changed (keyboard opened, rotation). `rows` = how many **doc lines** fit with no wrapping; `cols` = monospace columns for text after the gutter. |
 | `{"t":"open","path":"proj/src/main.rs","line":L?}` | open (or switch to) a file; optional 0-based line to jump to. |
 | `{"t":"cmd","name":"move_next_word_start","count":1}` | run a named command (table below). |
 | `{"t":"input","seq":N,"text":"ab"}` | insert mode: insert text at every cursor. |
@@ -43,16 +43,26 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
 
-`seq` is a client counter on `input`/`key`; frames echo the highest seq applied as `ack` so the client can drop
-its optimistic local echo once the server caught up.
+`seq` is a per-client counter on `input`/`key` that keeps rising across reconnects. The server remembers the last
+seq applied **per client id**, silently skips any `input`/`key` with `seq <=` that, and every frame a connection
+receives carries that client's value as `ack`. After `hello` the client replays its unacked queue. If the server has
+no record of the client (it restarted), it adopts `last_seq` from hello so replays are not applied twice.
 
 ### Commands (`cmd.name`) — Helix names, helix-core semantics
 
-Movement (normal mode collapses to the new cursor, like Helix):
+Semantics follow Helix exactly (the server calls the same helix-core functions as helix-term):
+`w`/`b`/`e` leave the word **selected**; `h j k l`, `gg`, `ge`, line start/end, page moves collapse to a 1-wide block.
+In normal mode the cursor is the char under the block; in insert mode `cursors[].c` is where the next char goes (bar).
+Typing (`input`) while in normal mode switches to insert first. A single typed bracket/quote is auto-paired.
+`count` is optional (default 1).
+
+Movement:
 `move_char_left` `move_char_right` `move_line_up` `move_line_down`
 `move_next_word_start` (w) `move_prev_word_start` (b) `move_next_word_end` (e)
 `goto_file_start` (gg) `goto_last_line` (ge) `goto_line_start` `goto_line_end` `goto_first_nonwhitespace`
 `page_up` `page_down` `half_page_up` `half_page_down`
+also: `goto_file_end` `move_prev_word_end` `move_next_long_word_start` `move_prev_long_word_start` `move_next_long_word_end`
+`extend_char_left` `extend_char_right` `extend_line_up` `extend_line_down` `extend_line_above`
 
 Selection:
 `select_all` (%) `extend_line_below` (x) `expand_selection` (⌥o) `shrink_selection` (⌥i)
@@ -72,7 +82,9 @@ Registers: one default yank register on the server (yank / delete / change fill 
 
 ### `:` commands (`command.line`)
 `w` / `write` (save), `w!`, `wq` / `x`, `q` / `close` (close buffer; `q!` discards), `e <path>` / `open <path>`,
-`<number>` (goto line, 1-based), `reload`, `new` (scratch), `buffers` / `ls`, `set wrap` is client-side, ignore.
+`<number>` (goto line, 1-based), `reload`, `new` (scratch), `buffers` / `ls`, `bn` / `bp` (next/prev buffer),
+`set …` is client-side, ignored. `w <path>` / `wq <path>` save to a new path (e.g. a scratch buffer). Paths go through
+`Ctx::safe_path` (writes into `.git` are refused).
 Errors come back as `msg` with level `error`.
 
 ### Server → client
@@ -80,7 +92,7 @@ Errors come back as `msg` with level `error`.
 **frame** — sent after every state change that's visible (and on hello/resize/scroll). Full snapshot of the viewport, no diffs.
 ```json
 {"t":"frame","ack":12,
- "doc":{"path":"notes-cli/src/main.rs","name":"main.rs","project":"notes-cli","modified":true,"lang":"rust","lines":128},
+ "doc":{"id":3,"rev":57,"path":"notes-cli/src/main.rs","name":"main.rs","project":"notes-cli","modified":true,"lang":"rust","lines":128},
  "mode":"normal",
  "top":0,
  "lines":[
@@ -92,6 +104,9 @@ Errors come back as `msg` with level `error`.
  "status":{"pos":"6:38","sel":"macro call","sels":1,"msg":"","diags":{"e":0,"w":1}},
  "diags":[{"l":3,"from":8,"to":12,"sev":"warning","msg":"`path` could be a &str const"}]}
 ```
+- `doc.id` is stable per open buffer; `doc.rev` increases on every text change of that buffer (undo included), so the
+  client can drop frames older than what it has. `doc.path`/`doc.project`/`doc.lang` are null for a scratch buffer.
+  `doc.lines` counts visible lines (a trailing newline does not add an empty last line).
 - `lines`: doc lines `top .. top+rows+8` (8 extra so client-side wrapping can fill the screen). `text` has no line ending; tabs expanded to 4 spaces **is not done** — client renders tabs with `tab-size:4`.
 - `hl`: non-overlapping `[from,to,class]` in UTF-16 cols, sorted. `class` is one of
   `keyword` `string` `comment` `function` `type` `number` `constant` `variable` `builtin` `property`
@@ -110,7 +125,13 @@ Errors come back as `msg` with level `error`.
   `macro_invocation` → "macro call", `string_literal` → "string", `line` when it's whole lines, `""` when collapsed.
 - `status.msg`: last message, cleared on next command.
 
-**msg** `{"t":"msg","level":"info|warn|error","text":"saved notes-cli/src/main.rs"}`
+**msg** `{"t":"msg","level":"info|warn|error","text":"saved notes-cli/src/main.rs"}` (always followed by a frame)
+
+`hello` and `buffers` are answered to the asking connection only; everything else is pushed to every connection.
+
+**Highlighting runtime.** Grammars (`server/runtime/grammars/*.dll`) and queries (`server/runtime/queries/`) are built
+by `pwsh -File server/grammars.ps1`, from the same helide-rs commit as helix-core. Without them files still open, just
+uncoloured, and `expand_selection` / tree-sitter text objects reply with a `msg`.
 
 **buffers** `{"t":"buffers","items":[{"path":"…","name":"main.rs","modified":false,"current":true}]}`
 

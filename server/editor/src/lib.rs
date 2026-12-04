@@ -1,7 +1,313 @@
 //! hxgo editor engine: helix-core documents + the /ws/edit viewport protocol (see PROTOCOL.md).
-use axum::Router;
-use hxgo_common::Ctx;
+pub mod engine;
+pub mod frame;
+pub mod gitdiff;
+pub mod lang;
 
-pub fn router(_ctx: Ctx) -> Router {
-    Router::new()
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    response::Response,
+    routing::get,
+    Router,
+};
+use engine::{Editor, Level, Outcome};
+use futures_util::{SinkExt, StreamExt};
+use hxgo_common::{Ctx, Event};
+use parking_lot::Mutex;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+/// What every connection should push: a frame (rendered per connection, with its own ack)
+/// or a ready JSON message.
+#[derive(Clone, Debug)]
+enum Push {
+    Frame,
+    Json(Arc<String>),
 }
+
+pub struct Shared {
+    ctx: Ctx,
+    ed: Mutex<Editor>,
+    /// Last applied input/key seq per client id (survives reconnects).
+    acks: Mutex<HashMap<String, u64>>,
+    tx: broadcast::Sender<Push>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+enum In {
+    Hello { rows: usize, cols: Option<usize>, client: Option<String>, last_seq: Option<u64> },
+    Resize { rows: usize, cols: Option<usize> },
+    Open { path: String, line: Option<usize> },
+    Cmd { name: String, count: Option<usize> },
+    Input { seq: Option<u64>, text: String },
+    Key { seq: Option<u64>, key: String },
+    Tap { line: usize, col: usize },
+    Scroll { top: usize },
+    Search { pattern: String, #[serde(default)] backwards: bool },
+    Command { line: String },
+    Buffers,
+}
+
+pub fn router(ctx: Ctx) -> Router {
+    let shared = shared(ctx);
+    spawn_background(shared.clone());
+    Router::new().route("/ws/edit", get(ws_edit)).with_state(shared)
+}
+
+fn shared(ctx: Ctx) -> Arc<Shared> {
+    let loader = lang::init(&ctx.cfg.runtime);
+    let (tx, _) = broadcast::channel(64);
+    Arc::new(Shared {
+        ed: Mutex::new(Editor::new(loader, ctx.cfg.root.clone())),
+        acks: Mutex::new(HashMap::new()),
+        tx,
+        ctx,
+    })
+}
+
+/// Debounced git-diff refresh and reload-on-disk-change.
+fn spawn_background(sh: Arc<Shared>) {
+    let s = sh.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        loop {
+            tick.tick().await;
+            let changed = {
+                let mut ed = s.ed.lock();
+                let cur = ed.cur;
+                let d = &mut ed.docs[cur];
+                if d.diff_dirty.is_some_and(|t| t.elapsed() >= Duration::from_millis(300)) {
+                    let before = d.diff.clone();
+                    d.refresh_diff();
+                    d.diff != before
+                } else {
+                    false
+                }
+            };
+            if changed {
+                let _ = s.tx.send(Push::Frame);
+            }
+        }
+    });
+    let mut rx = sh.ctx.bus.subscribe();
+    tokio::spawn(async move {
+        loop {
+            let ev = match rx.recv().await {
+                Ok(ev) => ev,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
+            let out = match ev {
+                Event::FsChanged { paths } => sh.ed.lock().on_disk_change(&paths),
+                Event::GitChanged { .. } => {
+                    for d in sh.ed.lock().docs.iter_mut() {
+                        d.invalidate_diff_base();
+                    }
+                    Outcome::default()
+                }
+                _ => Outcome::default(),
+            };
+            publish(&sh, out);
+        }
+    });
+}
+
+fn publish(sh: &Shared, out: Outcome) {
+    for (level, text) in out.msgs {
+        sh.ed.lock().msg = Some((level, text.clone()));
+        let m = json!({"t": "msg", "level": level.as_str(), "text": text}).to_string();
+        let _ = sh.tx.send(Push::Json(Arc::new(m)));
+    }
+    for p in out.saved {
+        sh.ctx.publish(Event::Saved { path: p });
+    }
+    if out.frame {
+        let _ = sh.tx.send(Push::Frame);
+    }
+}
+
+async fn ws_edit(State(sh): State<Arc<Shared>>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(1 << 20).on_upgrade(move |socket| session(sh, socket))
+}
+
+static ANON: AtomicU64 = AtomicU64::new(1);
+
+fn render(sh: &Shared, client: &str) -> String {
+    let ack = sh.acks.lock().get(client).copied().unwrap_or(0);
+    frame::render(&sh.ed.lock(), ack).to_string()
+}
+
+async fn session(sh: Arc<Shared>, socket: WebSocket) {
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = sh.tx.subscribe();
+    // Connections without a client id still get their own ack counter.
+    let mut client = format!("anon-{}", ANON.fetch_add(1, Ordering::Relaxed));
+    loop {
+        tokio::select! {
+            msg = stream.next() => {
+                let Some(Ok(msg)) = msg else { break };
+                let text = match msg {
+                    Message::Text(t) => t.to_string(),
+                    Message::Close(_) => break,
+                    _ => continue,
+                };
+                let reply = handle(&sh, &mut client, &text);
+                // Flush what this message pushed before the direct reply, so replies stay in
+                // order (clients use `buffers` as a barrier).
+                let mut outs = Vec::new();
+                loop {
+                    match rx.try_recv() {
+                        Ok(Push::Frame) | Err(broadcast::error::TryRecvError::Lagged(_)) => outs.push(render(&sh, &client)),
+                        Ok(Push::Json(s)) => outs.push(s.to_string()),
+                        Err(_) => break,
+                    }
+                }
+                outs.extend(reply);
+                let mut failed = false;
+                for o in outs {
+                    if sink.send(Message::Text(o.into())).await.is_err() { failed = true; break; }
+                }
+                if failed { break; }
+            }
+            push = rx.recv() => {
+                let out = match push {
+                    Ok(Push::Frame) | Err(broadcast::error::RecvError::Lagged(_)) => render(&sh, &client),
+                    Ok(Push::Json(s)) => s.to_string(),
+                    Err(_) => break,
+                };
+                if sink.send(Message::Text(out.into())).await.is_err() { break; }
+            }
+        }
+    }
+}
+
+fn resolve(ctx: &Ctx, p: &str, write: bool) -> Result<PathBuf, String> {
+    ctx.safe_path(p, write)
+}
+
+/// Handle one client message. Returns a reply for this connection only (hello frame, buffers
+/// list, parse errors); everything else is broadcast so every connected client stays in sync.
+pub fn handle(sh: &Shared, client: &mut String, text: &str) -> Option<String> {
+    let msg: In = match serde_json::from_str(text) {
+        Ok(m) => m,
+        Err(e) => return Some(json!({"t":"msg","level":"error","text":format!("bad message: {e}")}).to_string()),
+    };
+    let mut out = Outcome { frame: true, ..Default::default() };
+    // seq handling: skip replays the server already applied.
+    let fresh = |client: &str, seq: Option<u64>| -> bool {
+        let Some(seq) = seq else { return true };
+        let mut acks = sh.acks.lock();
+        let last = acks.entry(client.to_string()).or_insert(0);
+        if seq <= *last {
+            return false;
+        }
+        *last = seq;
+        true
+    };
+    if !matches!(msg, In::Hello { .. } | In::Resize { .. } | In::Scroll { .. } | In::Buffers) {
+        sh.ed.lock().msg = None;
+    }
+    match msg {
+        In::Hello { rows, cols, client: id, last_seq } => {
+            if let Some(id) = id.filter(|s| !s.is_empty() && s.len() <= 128) {
+                *client = id;
+            }
+            if let Some(ls) = last_seq {
+                let mut acks = sh.acks.lock();
+                let e = acks.entry(client.clone()).or_insert(0);
+                // Server restarted (no record): trust the client's counter so replays of
+                // inputs the old process already applied are not applied twice.
+                if *e == 0 {
+                    *e = ls;
+                }
+            }
+            sh.ed.lock().set_viewport(rows, cols.unwrap_or(40));
+            return Some(render(sh, client));
+        }
+        In::Resize { rows, cols } => {
+            let mut ed = sh.ed.lock();
+            let c = cols.unwrap_or(ed.cols);
+            ed.set_viewport(rows, c);
+        }
+        In::Open { path, line } => match resolve(&sh.ctx, &path, false) {
+            Ok(abs) => {
+                if let Err(e) = sh.ed.lock().open(&abs, line) {
+                    out.msgs.push((Level::Error, e));
+                }
+            }
+            Err(e) => out.msgs.push((Level::Error, e)),
+        },
+        In::Cmd { name, count } => {
+            if let Err(e) = sh.ed.lock().cmd(&name, count.unwrap_or(1)) {
+                let level = if e.starts_with("unknown command") || e == "no matches" { Level::Warn } else { Level::Error };
+                out.msgs.push((level, e));
+            }
+        }
+        In::Input { seq, text } => {
+            if fresh(client, seq) {
+                sh.ed.lock().input(&text);
+            }
+        }
+        In::Key { seq, key } => {
+            if fresh(client, seq) {
+                if let Err(e) = sh.ed.lock().key(&key) {
+                    out.msgs.push((Level::Warn, e));
+                }
+            }
+        }
+        In::Tap { line, col } => {
+            let mut ed = sh.ed.lock();
+            let c = frame::char_col_from_u16(ed.doc().text.slice(..), line, col);
+            ed.tap(line, c);
+        }
+        In::Scroll { top } => sh.ed.lock().scroll_to(top),
+        In::Search { pattern, backwards } => {
+            let r = {
+                let mut ed = sh.ed.lock();
+                let r = ed.search(&pattern, backwards);
+                ed.ensure_cursor_in_view();
+                r
+            };
+            if let Err(e) = r {
+                out.msgs.push((Level::Warn, e));
+            }
+        }
+        In::Command { line } => {
+            let ctx = sh.ctx.clone();
+            let o = sh.ed.lock().command(&line, &|p, w| resolve(&ctx, p, w));
+            out.msgs.extend(o.msgs);
+            out.saved.extend(o.saved);
+        }
+        In::Buffers => {
+            let items: Vec<_> = sh
+                .ed
+                .lock()
+                .buffers()
+                .into_iter()
+                .map(|(path, name, modified, current)| json!({"path": path, "name": name, "modified": modified, "current": current}))
+                .collect();
+            return Some(json!({"t": "buffers", "items": items}).to_string());
+        }
+    }
+    // Messages the engine set itself (e.g. "yanked 2 selections") also go out as `msg`.
+    if out.msgs.is_empty() {
+        if let Some(m) = sh.ed.lock().msg.clone() {
+            out.msgs.push(m);
+        }
+    }
+    publish(sh, out);
+    None
+}
+
+#[cfg(test)]
+mod tests;
