@@ -132,8 +132,10 @@ test('goto_definition answers (jump or a message), never hangs', async ({ ed }) 
   await ed.open('alpha/src/lib.rs')
   await ed.tap(1, 4)
   const before = JSON.stringify(ed.primary)
-  const m = await ed.cmdMsgs('goto_definition')
-  expect(m.length > 0 || JSON.stringify(ed.primary) !== before || ed.frame.status.msg !== '').toBe(true)
+  const mark = ed.log.length
+  ed.ws.send(JSON.stringify({ t: 'cmd', name: 'goto_definition', count: 1 }))
+  // with a language server the answer comes later (a jump or a message); without one, a message at once
+  await ed.waitFor((m) => m.t === 'msg' || (m.t === 'frame' && (m.status?.msg || JSON.stringify(m.cursors?.find((c: any) => c.primary) ?? m.cursors?.[0]) !== before)), mark, 20_000)
 })
 
 test('state survives a reconnect (phone slept)', async ({ ed }) => {

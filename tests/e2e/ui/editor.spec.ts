@@ -177,9 +177,11 @@ test('/ searches and n repeats', async ({ page, app, ed }) => {
 })
 
 test('errors from the server are shown in the status line', async ({ app, ed }) => {
-  await show(ed, app, 'alpha/src/lib.rs')
+  const p = scratch('nolsp.txt', 'plain text\n')
+  await show(ed, app, p)
+  // a .txt file has no language server: the engine answers with a message, shown in the status line
   await app.key('goto_definition').tap()
-  await expect(app.status.msg).toContainText(/LSP/i)
+  await expect(app.status.msg).toContainText(/language server/i)
 })
 
 test('reload (phone slept) restores the same file and cursor', async ({ page, app, ed }) => {
