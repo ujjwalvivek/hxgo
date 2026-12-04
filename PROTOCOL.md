@@ -4,7 +4,8 @@ Server: one Rust exe on 127.0.0.1:8787, reached only via `tailscale serve` (HTTP
 Every route sits behind the Tailscale identity check in `server/src/main.rs` (skipped when `HXGO_DEV=1`).
 
 Paths on the wire are **"project/rel/path" with forward slashes**, relative to the projects root
-(`HXGO_ROOT`, default `%USERPROFILE%\projects`). Use `Ctx::resolve` / `Ctx::rel` (hxgo-common) to convert.
+(`HXGO_ROOT`, default `%USERPROFILE%\.devlogs`; each sub-folder is a project, hxgo itself included).
+Use `Ctx::safe_path` / `Ctx::rel` (hxgo-common) to convert.
 Text columns on the wire are **UTF-16 code units** (what JS string indices are). Lines are **0-based** on the wire;
 the UI shows them 1-based.
 
@@ -151,7 +152,7 @@ only if no local edits are pending. This keeps typing instant over the tailnet.
 Errors: non-2xx with `{"error":"…"}`.
 
 ### Projects and files
-- `GET /api/projects` → `{"root":"C:\\Users\\Vivi\\projects","projects":[{"name":"notes-cli","git":true,"modified":1714…}]}` (sorted by recent)
+- `GET /api/projects` → `{"root":"C:\\Users\\Vivi\\.devlogs","projects":[{"name":"notes-cli","git":true,"modified":1714…}]}` (sorted by recent)
 - `POST /api/projects` `{"name":"weather-bot","git":true}` → creates folder (+ `git init`), returns the project.
 - `GET /api/tree?project=notes-cli` → nested tree, gitignored + `.git` + `target` + `node_modules` hidden:
   `{"name":"notes-cli","path":"notes-cli","dir":true,"git":"M","children":[{"name":"src","path":"notes-cli/src","dir":true,"git":"M","children":[…]},{"name":"Cargo.toml","path":"notes-cli/Cargo.toml","dir":false,"git":"M"}]}`
@@ -163,6 +164,11 @@ Errors: non-2xx with `{"error":"…"}`.
 - `POST /api/rename` `{"from":…,"to":…}`, `POST /api/delete` `{"path":…}` (moves to recycle-ish `.hxgo-trash/` in the project, never hard deletes).
 
 ### Git (shells out to `git` in the project folder)
+- `GET /api/repos` → the git repos among the projects (depth 1 under the root, folders with a `.git`), most recently
+  modified first, for the Git panel's repo picker:
+  `{"root":"C:\\Users\\Vivi\\.devlogs","repos":[{"name":"hxgo","branch":"main","upstream":"origin/main","ahead":0,"behind":0,"changes":3,"modified":1714…}]}`
+  (`changes` = number of changed files, `modified` = folder mtime in ms). A repo whose status can't be read still
+  appears, with `branch`/`upstream` null, zero counts and an `"error"` string.
 - `GET /api/git?project=p` →
   `{"branch":"main","upstream":"origin/main","ahead":1,"behind":0,"files":[{"path":"src/main.rs","status":"M","staged":true,"unstaged":false,"add":6,"del":1}],"log":[{"hash":"a3f9c1e","subject":"read file from arg","when":"2h"}]}`
   (`log` = last 10, `when` short relative; `add`/`del` from `git diff --numstat` staged+unstaged combined.)

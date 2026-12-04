@@ -47,7 +47,7 @@ cd C:\Users\Vivi\.devlogs\hxgo
 | `./run.ps1 -SkipBuild` | Just start |
 | `./run.ps1 -Grammars` | Force a grammar rebuild |
 | `./run.ps1 -Dev` | Skip Tailscale and the identity check. Open `http://127.0.0.1:8787` in a desktop browser. |
-| `./run.ps1 -Root D:\code` | Use another projects folder (default `%USERPROFILE%\projects`) |
+| `./run.ps1 -Root D:\code` | Use another projects folder (default `%USERPROFILE%\.devlogs`) |
 | `./run.ps1 -Port 9000` | Use another local port |
 
 Leave the window open. Closing it stops hxgo. `tailscale serve --bg` keeps its setting across reboots, so you only need to rerun `run.ps1`.
@@ -69,7 +69,7 @@ On Android, open the URL in Chrome and choose **Install app** or **Add to Home s
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HXGO_ROOT` | `%USERPROFILE%\projects` | Folder with one sub-folder per project |
+| `HXGO_ROOT` | `%USERPROFILE%\.devlogs` | Folder with one sub-folder per project. Each git repo in it shows up in the Git panel's repo picker (`/api/repos`). Since hxgo lives in `.devlogs` too, it is one of the projects. |
 | `HXGO_PORT` | `8787` | Local port (loopback only) |
 | `HXGO_RUNTIME` | `server\runtime` | Helix runtime: `queries/` and `grammars/` |
 | `HXGO_WEB` | `web\dist` | Built web app |
