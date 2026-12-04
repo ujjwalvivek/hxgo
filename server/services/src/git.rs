@@ -1,0 +1,451 @@
+//! Git through the `git` CLI, run in the project folder.
+use crate::{
+    util::{ago, bad, quiet, ApiErr, ApiResult},
+    S,
+};
+use anyhow::{anyhow, Context};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
+use hxgo_common::{split_wire, Event};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::io::AsyncWriteExt;
+
+pub fn routes() -> Router<S> {
+    Router::new()
+        .route("/api/git", get(status))
+        .route("/api/git/stage", post(stage))
+        .route("/api/git/unstage", post(unstage))
+        .route("/api/git/commit", post(commit))
+        .route("/api/git/push", post(push))
+        .route("/api/git/fetch", post(fetch))
+        .route("/api/git/pull", post(pull))
+        .route("/api/git/diff", get(diff))
+}
+
+pub struct Out {
+    pub ok: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+impl Out {
+    fn text(&self) -> String {
+        let mut s = self.stdout.trim_end().to_string();
+        if !self.stderr.trim().is_empty() {
+            if !s.is_empty() {
+                s.push('\n');
+            }
+            s.push_str(self.stderr.trim_end());
+        }
+        s
+    }
+}
+
+/// Run git in `dir`. Never prompts (no terminal, no credential UI); network ops get 2 minutes.
+pub async fn run(dir: &Path, args: &[&str], stdin: Option<&str>) -> anyhow::Result<Out> {
+    let network = matches!(args.first(), Some(&"push" | &"fetch" | &"pull"));
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.arg("-c").arg("core.quotepath=off").arg("-c").arg("color.ui=false").args(args);
+    cmd.current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    quiet(&mut cmd);
+    let mut child = cmd.spawn().context("could not run git (is it installed and on PATH?)")?;
+    if let (Some(input), Some(mut w)) = (stdin, child.stdin.take()) {
+        w.write_all(input.as_bytes()).await?;
+    }
+    let limit = Duration::from_secs(if network { 120 } else { 30 });
+    let o = tokio::time::timeout(limit, child.wait_with_output())
+        .await
+        .map_err(|_| anyhow!("git {} timed out", args.first().unwrap_or(&"")))??;
+    Ok(Out {
+        ok: o.status.success(),
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+    })
+}
+
+/// Run and turn a failure into an error carrying git's output.
+async fn must(dir: &Path, args: &[&str], stdin: Option<&str>) -> ApiResult<Out> {
+    let o = run(dir, args, stdin).await?;
+    if o.ok {
+        Ok(o)
+    } else {
+        Err(ApiErr(StatusCode::UNPROCESSABLE_ENTITY, o.text()))
+    }
+}
+
+pub async fn init(dir: &Path) -> ApiResult<()> {
+    must(dir, &["init", "-q", "-b", "main"], None).await.map(|_| ())
+}
+
+fn project(s: &S, name: &str) -> ApiResult<PathBuf> {
+    let dir = s.ctx.project_dir(name).ok_or_else(|| ApiErr(StatusCode::NOT_FOUND, format!("no project {name:?}")))?;
+    if !dir.join(".git").exists() {
+        return Err(bad(format!("{name} is not a git repository")));
+    }
+    Ok(dir)
+}
+
+/// Validate project-relative paths from the client (no `..`, no absolute, no device names).
+fn rel_paths(paths: &[String]) -> ApiResult<Vec<String>> {
+    if paths.is_empty() {
+        return Err(bad("no paths"));
+    }
+    paths
+        .iter()
+        .map(|p| {
+            if p == "." {
+                return Ok(".".to_string());
+            }
+            split_wire(p).map(|parts| parts.join("/")).map_err(bad)
+        })
+        .collect()
+}
+
+async fn has_head(dir: &Path) -> bool {
+    run(dir, &["rev-parse", "-q", "--verify", "HEAD"], None).await.map(|o| o.ok).unwrap_or(false)
+}
+
+// --- status ----------------------------------------------------------------------------------
+
+#[derive(Default, Debug, PartialEq)]
+pub struct Entry {
+    pub path: String,
+    pub status: char,
+    pub staged: bool,
+    pub unstaged: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct Status {
+    pub branch: String,
+    pub upstream: Option<String>,
+    pub ahead: i64,
+    pub behind: i64,
+    pub files: Vec<Entry>,
+}
+
+fn letter(x: char, y: char) -> char {
+    match (x, y) {
+        ('D', _) | (_, 'D') => 'D',
+        ('A', _) => 'A',
+        _ => 'M',
+    }
+}
+
+/// Parse `git status --porcelain=v2 --branch -z --untracked-files=all`.
+pub fn parse_status(raw: &str) -> Status {
+    let mut st = Status::default();
+    let mut it = raw.split('\0');
+    while let Some(rec) = it.next() {
+        if let Some(h) = rec.strip_prefix("# ") {
+            let (k, v) = h.split_once(' ').unwrap_or((h, ""));
+            match k {
+                "branch.head" => st.branch = if v == "(detached)" { "HEAD".into() } else { v.into() },
+                "branch.upstream" => st.upstream = Some(v.into()),
+                "branch.ab" => {
+                    for n in v.split(' ') {
+                        if let Some(a) = n.strip_prefix('+') {
+                            st.ahead = a.parse().unwrap_or(0);
+                        } else if let Some(b) = n.strip_prefix('-') {
+                            st.behind = b.parse().unwrap_or(0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let mut f = rec.splitn(2, ' ');
+        let kind = f.next().unwrap_or("");
+        let rest = f.next().unwrap_or("");
+        match kind {
+            "1" | "2" | "u" => {
+                let n = match kind {
+                    "1" => 8,
+                    "2" => 9,
+                    _ => 10,
+                };
+                let parts: Vec<&str> = rest.splitn(n, ' ').collect();
+                let xy: Vec<char> = parts.first().unwrap_or(&"..").chars().collect();
+                let (x, y) = (xy.first().copied().unwrap_or('.'), xy.get(1).copied().unwrap_or('.'));
+                let path = parts.last().unwrap_or(&"").to_string();
+                if kind == "2" {
+                    it.next(); // original path of the rename
+                }
+                let status = if kind == "u" { 'C' } else { letter(x, y) };
+                st.files.push(Entry { path, status, staged: kind != "u" && x != '.', unstaged: kind == "u" || y != '.' });
+            }
+            "?" => st.files.push(Entry { path: rest.into(), status: 'A', staged: false, unstaged: true }),
+            _ => {}
+        }
+    }
+    st
+}
+
+pub async fn read_status(dir: &Path) -> anyhow::Result<Status> {
+    let o = run(dir, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], None).await?;
+    if !o.ok {
+        return Err(anyhow!(o.text()));
+    }
+    Ok(parse_status(&o.stdout))
+}
+
+/// path (project-relative) -> M/A/D/C, for the file tree. Empty when not a repo.
+pub async fn status_marks(dir: &Path) -> anyhow::Result<HashMap<String, char>> {
+    if !dir.join(".git").exists() {
+        return Ok(HashMap::new());
+    }
+    Ok(read_status(dir).await?.files.into_iter().map(|e| (e.path, e.status)).collect())
+}
+
+/// Parse `git diff --numstat -z`, adding into `acc`.
+pub fn parse_numstat(raw: &str, acc: &mut HashMap<String, (u64, u64)>) {
+    let mut it = raw.split('\0');
+    while let Some(rec) = it.next() {
+        let mut f = rec.splitn(3, '\t');
+        let (Some(a), Some(d), Some(p)) = (f.next(), f.next(), f.next()) else { continue };
+        let path = if p.is_empty() {
+            it.next(); // rename: old path, then new path
+            it.next().unwrap_or("").to_string()
+        } else {
+            p.to_string()
+        };
+        let e = acc.entry(path).or_default();
+        e.0 += a.parse::<u64>().unwrap_or(0);
+        e.1 += d.parse::<u64>().unwrap_or(0);
+    }
+}
+
+fn count_lines(p: &Path) -> u64 {
+    match std::fs::metadata(p) {
+        Ok(m) if m.len() <= 2_000_000 => std::fs::read(p)
+            .ok()
+            .filter(|b| !b.contains(&0))
+            .map(|b| b.iter().filter(|&&c| c == b'\n').count() as u64 + u64::from(!b.is_empty() && !b.ends_with(b"\n")))
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+#[derive(Deserialize)]
+struct ProjectQ {
+    project: String,
+}
+
+async fn status(State(s): State<S>, Query(q): Query<ProjectQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    let st = read_status(&dir).await?;
+    let head = has_head(&dir).await;
+
+    let mut counts = HashMap::new();
+    if head {
+        let o = run(&dir, &["diff", "--numstat", "-z", "HEAD"], None).await?;
+        parse_numstat(&o.stdout, &mut counts);
+    } else {
+        for args in [&["diff", "--numstat", "-z"][..], &["diff", "--cached", "--numstat", "-z"][..]] {
+            let o = run(&dir, args, None).await?;
+            parse_numstat(&o.stdout, &mut counts);
+        }
+    }
+
+    let files: Vec<Value> = st
+        .files
+        .iter()
+        .map(|e| {
+            let (add, del) = match counts.get(&e.path) {
+                Some(c) => *c,
+                None if e.status == 'A' && !e.staged => (count_lines(&dir.join(&e.path)), 0),
+                None => (0, 0),
+            };
+            json!({ "path": e.path, "status": e.status.to_string(), "staged": e.staged,
+                    "unstaged": e.unstaged, "add": add, "del": del })
+        })
+        .collect();
+
+    let mut log = Vec::new();
+    if head {
+        let o = run(&dir, &["log", "-10", "--format=%h%x1f%s%x1f%ct%x1e"], None).await?;
+        for rec in o.stdout.split('\u{1e}') {
+            let f: Vec<&str> = rec.trim().split('\u{1f}').collect();
+            if f.len() == 3 {
+                log.push(json!({ "hash": f[0], "subject": f[1], "when": ago(f[2].parse().unwrap_or(0)) }));
+            }
+        }
+    }
+    Ok(Json(json!({ "branch": st.branch, "upstream": st.upstream, "ahead": st.ahead,
+                    "behind": st.behind, "files": files, "log": log })))
+}
+
+// --- mutations -------------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct PathsB {
+    project: String,
+    paths: Vec<String>,
+}
+#[derive(Deserialize)]
+struct CommitB {
+    project: String,
+    message: String,
+}
+#[derive(Deserialize)]
+struct ProjectB {
+    project: String,
+}
+
+fn done(s: &S, project: &str, v: Value) -> Json<Value> {
+    s.ctx.publish(Event::GitChanged { project: project.to_string() });
+    Json(v)
+}
+
+async fn stage(State(s): State<S>, Json(b): Json<PathsB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    let paths = rel_paths(&b.paths)?;
+    let mut args = vec!["add", "-A", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    must(&dir, &args, None).await?;
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+async fn unstage(State(s): State<S>, Json(b): Json<PathsB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    let paths = rel_paths(&b.paths)?;
+    let mut args = if has_head(&dir).await { vec!["reset", "-q", "HEAD", "--"] } else { vec!["rm", "-q", "-r", "--cached", "--"] };
+    args.extend(paths.iter().map(String::as_str));
+    must(&dir, &args, None).await?;
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+async fn commit(State(s): State<S>, Json(b): Json<CommitB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    if b.message.trim().is_empty() {
+        return Err(bad("empty commit message"));
+    }
+    must(&dir, &["commit", "-q", "-F", "-"], Some(&b.message)).await?;
+    let h = must(&dir, &["rev-parse", "--short", "HEAD"], None).await?;
+    Ok(done(&s, &b.project, json!({ "hash": h.stdout.trim() })))
+}
+
+async fn remote_op(s: &S, project_name: &str, args: &[&str]) -> ApiResult<Json<Value>> {
+    let dir = project(s, project_name)?;
+    let o = must(&dir, args, None).await?;
+    Ok(done(s, project_name, json!({ "ok": true, "output": o.text() })))
+}
+
+async fn push(State(s): State<S>, Json(b): Json<ProjectB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    let st = read_status(&dir).await?;
+    if st.upstream.is_some() {
+        remote_op(&s, &b.project, &["push"]).await
+    } else {
+        // First push of a branch: set its upstream on origin.
+        remote_op(&s, &b.project, &["push", "-u", "origin", "HEAD"]).await
+    }
+}
+async fn fetch(State(s): State<S>, Json(b): Json<ProjectB>) -> ApiResult<Json<Value>> {
+    remote_op(&s, &b.project, &["fetch", "--prune"]).await
+}
+async fn pull(State(s): State<S>, Json(b): Json<ProjectB>) -> ApiResult<Json<Value>> {
+    remote_op(&s, &b.project, &["pull", "--ff-only"]).await
+}
+
+#[derive(Deserialize)]
+struct DiffQ {
+    project: String,
+    path: String,
+}
+
+async fn diff(State(s): State<S>, Query(q): Query<DiffQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    let path = rel_paths(std::slice::from_ref(&q.path))?.remove(0);
+    let o = if has_head(&dir).await {
+        run(&dir, &["diff", "HEAD", "--", &path], None).await?
+    } else {
+        run(&dir, &["diff", "--cached", "--", &path], None).await?
+    };
+    let mut text = o.stdout;
+    if text.is_empty() {
+        // Untracked: diff against nothing (exit 1 means "differs", which is fine).
+        let tracked = run(&dir, &["ls-files", "--error-unmatch", "--", &path], None).await?.ok;
+        if !tracked && dir.join(&path).is_file() {
+            let n = run(&dir, &["diff", "--no-index", "--", "/dev/null", &path], None).await?;
+            text = n.stdout;
+        }
+    }
+    Ok(Json(json!({ "diff": text })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn porcelain_v2() {
+        let raw = "# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\0\
+1 .M N... 100644 100644 100644 aaa bbb src/main.rs\0\
+1 A. N... 000000 100644 100644 000 ccc src/new file.rs\0\
+2 R. N... 100644 100644 100644 ddd ddd R100 src/b.rs\0src/a.rs\0\
+u UU N... 100644 100644 100644 100644 e f g conflict.rs\0\
+? notes.txt\0";
+        let st = parse_status(raw);
+        assert_eq!((st.branch.as_str(), st.upstream.as_deref(), st.ahead, st.behind), ("main", Some("origin/main"), 2, 1));
+        let f: Vec<(&str, char, bool, bool)> = st.files.iter().map(|e| (e.path.as_str(), e.status, e.staged, e.unstaged)).collect();
+        assert_eq!(
+            f,
+            [
+                ("src/main.rs", 'M', false, true),
+                ("src/new file.rs", 'A', true, false),
+                ("src/b.rs", 'M', true, false),
+                ("conflict.rs", 'C', false, true),
+                ("notes.txt", 'A', false, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn numstat() {
+        let mut acc = HashMap::new();
+        parse_numstat("6\t1\tsrc/main.rs\0-\t-\timg.png\x003\t0\t\0old.rs\0new.rs\0", &mut acc);
+        assert_eq!(acc["src/main.rs"], (6, 1));
+        assert_eq!(acc["img.png"], (0, 0));
+        assert_eq!(acc["new.rs"], (3, 0));
+    }
+
+    #[tokio::test]
+    async fn real_repo_roundtrip() {
+        if std::process::Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("hxgo-git-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        init(&d).await.unwrap();
+        run(&d, &["config", "user.email", "t@example.com"], None).await.unwrap();
+        run(&d, &["config", "user.name", "t"], None).await.unwrap();
+        std::fs::write(d.join("a.txt"), "one\ntwo\n").unwrap();
+        let st = read_status(&d).await.unwrap();
+        assert_eq!(st.branch, "main");
+        assert_eq!(st.files[0].status, 'A');
+        assert_eq!(count_lines(&d.join("a.txt")), 2);
+        must(&d, &["add", "-A", "--", "a.txt"], None).await.unwrap();
+        must(&d, &["commit", "-q", "-F", "-"], Some("first\n\nbody")).await.unwrap();
+        assert!(read_status(&d).await.unwrap().files.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

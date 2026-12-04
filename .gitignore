@@ -5,3 +5,4 @@ server/runtime/grammars/
 server/runtime/sources/
 *.log
 spike/target/
+server/runtime/queries/

@@ -35,13 +35,7 @@ fn config() -> Config {
 
 /// Canonicalize without the \\?\ prefix Windows adds.
 fn dunce(p: PathBuf) -> PathBuf {
-    match std::fs::canonicalize(&p) {
-        Ok(c) => {
-            let s = c.to_string_lossy();
-            PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s).to_string())
-        }
-        Err(_) => p,
-    }
+    hxgo_common::canonical(&p).unwrap_or(p)
 }
 
 /// Tailscale serve proxies from the tailnet to 127.0.0.1 and adds identity headers.
@@ -89,9 +83,15 @@ async fn main() -> anyhow::Result<()> {
         .fallback_service(static_files)
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
         .layer(CompressionLayer::new())
-        .layer(middleware::from_fn_with_state(ctx.clone(), auth));
+        .layer(middleware::from_fn_with_state(ctx.clone(), auth))
+        // Outermost: Host/Origin/X-Hxgo checks, so no other web page can drive hxgo through the
+        // phone's browser (cross-site WebSocket hijacking, CSRF, DNS rebinding). Invisible to the user.
+        .layer(middleware::from_fn(hxgo_services::guard));
 
     let port: u16 = std::env::var("HXGO_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8787);
+    if cfg.dev && port == 8787 {
+        anyhow::bail!("HXGO_DEV=1 skips the Tailscale check; it must not run on 8787, which tailscale serve exposes. Use HXGO_PORT=8788.");
+    }
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let l = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("hxgo on http://{addr}");

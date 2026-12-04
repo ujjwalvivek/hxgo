@@ -17,3 +17,6 @@ notify = "8"
 nucleo = "0.5"
 ignore = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
