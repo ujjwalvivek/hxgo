@@ -2,6 +2,9 @@
 
 A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.2.1
+- iPhone home-screen app: the status bar is now opaque in the app's colour, so the app fills the screen down to the bottom edge and the top bar is no longer blurred (iOS 26). Remove the hxgo icon from the Home Screen and add it again from Safari to pick this up.
+
 ## What's new in 0.2.0
 - iPhone home-screen app fills the screen again: no blank band at the bottom, top bar clear of the status bar after the keyboard closes (works around the iOS 26 viewport bug).
 - Drag the editor to scroll, with a flick to keep it going. The view stays put until the cursor moves.
