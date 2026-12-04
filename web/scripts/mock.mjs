@@ -11,7 +11,7 @@ import { WebSocketServer } from 'ws'
 
 const PORT = Number(process.env.PORT || 8788)
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')
-const ROOT = 'C:\\Users\\Vivi\\projects'
+const ROOT = 'C:\\Users\\Vivi\\.devlogs'
 
 // ---------------- files / git
 const FILES = {
@@ -113,13 +113,13 @@ function key(k) {
 // ---------------- pty
 const ESC = '\x1b', ST = '\x1b\\'
 const osc = (s) => `${ESC}]${s}${ST}`
-const prompt = () => osc('133;A') + osc('7;file:///C:/Users/Vivi/projects/notes-cli') + `\x1b[38;5;175mPS notes-cli>\x1b[0m ` + osc('133;B')
+const prompt = () => osc('133;A') + osc('7;file:///C:/Users/Vivi/.devlogs/notes-cli') + `\x1b[38;5;175mPS notes-cli>\x1b[0m ` + osc('133;B')
 const OUT = {
   'cargo run': [0, '\x1b[1;32m   Compiling\x1b[0m notes-cli v0.1.0\r\n\x1b[1;32m    Finished\x1b[0m dev in 0.8s\r\n\x1b[1;32m     Running\x1b[0m `target\\debug\\notes-cli.exe`\r\nhello · world\r\n'],
   'cargo test': [101, '\x1b[1;32m   Compiling\x1b[0m notes-cli v0.1.0\r\n' + Array.from({ length: 9 }, (_, i) => `test tests::case_${i} ... ok\r\n`).join('') +
     'test tests::reverse ... \x1b[31mFAILED\x1b[0m\r\n\r\nfailures:\r\n---- tests::reverse stdout ----\r\nthread \'tests::reverse\' panicked at src/main.rs:13:9:\r\nassertion `left == right` failed\r\n\x1b[31merror\x1b[0m: test failed, to rerun pass `--bin notes-cli`\r\n'],
   'git status': [0, 'On branch main\r\nYour branch is ahead of \'origin/main\' by 1 commit.\r\n\r\nChanges to be committed:\r\n\t\x1b[32mmodified:   src/main.rs\x1b[0m\r\n\r\nChanges not staged for commit:\r\n\t\x1b[31mmodified:   Cargo.toml\x1b[0m\r\n'],
-  ls: [0, '\r\n    Directory: C:\\Users\\Vivi\\projects\\notes-cli\r\n\r\nMode  LastWriteTime  Length Name\r\n----  -------------  ------ ----\r\nd---- 12/3/2026      src\r\n-a--- 12/3/2026  120 Cargo.toml\r\n-a--- 12/3/2026   12 README.md\r\n'],
+  ls: [0, '\r\n    Directory: C:\\Users\\Vivi\\.devlogs\\notes-cli\r\n\r\nMode  LastWriteTime  Length Name\r\n----  -------------  ------ ----\r\nd---- 12/3/2026      src\r\n-a--- 12/3/2026  120 Cargo.toml\r\n-a--- 12/3/2026   12 README.md\r\n'],
   cls: [0, '\x1b[2J\x1b[H'],
 }
 const shells = new Map()
@@ -179,6 +179,7 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = u.pathname, q = Object.fromEntries(u.searchParams)
   if ((p.startsWith('/api/') || p.startsWith('/agent/')) && req.headers['x-hxgo'] !== '1') return json(res, { error: 'missing X-Hxgo' }, 403)
   if (p === '/api/projects') return req.method === 'POST' ? (projects.unshift({ name: (await body(req)).name, git: true, modified: Date.now() }), json(res, projects[0])) : json(res, { root: ROOT, projects })
+  if (p === '/api/repos') return json(res, { root: ROOT, repos: [{ name: 'notes-cli', branch: 'main', upstream: 'origin/main', ahead: 1, behind: 0, changes: git.files.length, modified: Date.now() }, { name: 'weather-bot', branch: 'dev', upstream: null, ahead: 0, behind: 2, changes: 0, modified: Date.now() - 9e6 }] })
   if (p === '/api/tree') return json(res, tree(q.project))
   if (p === '/api/find') {
     const s = q.q.toLowerCase(), items = []

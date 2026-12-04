@@ -116,7 +116,7 @@
       {/each}
     {/each}
   {:else}
-    <div class="row cl"><span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar"></span><span class="dg"></span><span class="num">1</span></span><span class="txt hint">{editor.conn === 'open' ? 'scratch · i to type · Files to open a project' : editor.conn === 'connecting' ? 'connecting…' : `offline · ${app.issue || 'server not reachable'} · retrying`}</span></div>
+    <div class="row cl"><span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar"></span><span class="dg"></span><span class="num">1</span></span><span class="txt"><span class="cur pri eol" data-c="0"></span></span></div>
   {/if}
 </div>
 

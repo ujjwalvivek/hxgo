@@ -13,6 +13,7 @@
   import Panel from './components/Panel.svelte'
   import Terminal from './components/Terminal.svelte'
   import Agent from './components/Agent.svelte'
+  import Splash from './components/Splash.svelte'
 
   // ---- the app is exactly the visual viewport, so the iOS keyboard never covers it
   let vh = $state(innerHeight), vtop = $state(0)
@@ -66,6 +67,7 @@
   $effect(() => { const t = app.toast; if (!t) return; toastShown = t; const id = setTimeout(() => toastShown === t && (toastShown = null), 3500); return () => clearTimeout(id) })
 </script>
 
+<Splash />
 <div class="app" style="height:{vh}px;transform:translateY({vtop}px)">
   <textarea bind:this={ta} class="kb" data-testid="input"></textarea>
   <TopBar />

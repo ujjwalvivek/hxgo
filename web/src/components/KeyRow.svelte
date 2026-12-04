@@ -9,13 +9,13 @@
 </script>
 
 <div class="row" data-testid="keyrow">
-  <button data-key="Esc" class="esc" onpointerdown={keep} onclick={onEsc}>Esc</button>
-  <div class="scroll">{#each keys as [l, f, id]}<button data-key={id} class="k" onpointerdown={keep} onclick={f}>{l}</button>{/each}</div>
+  <button data-key="Esc" class="esc key hot" onpointerdown={keep} onclick={onEsc}>Esc</button>
+  <div class="scroll">{#each keys as [l, f, id]}<button data-key={id} class="k key" onpointerdown={keep} onclick={f}>{l}</button>{/each}</div>
 </div>
 
 <style>
   .row { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
-  .esc { flex-shrink: 0; height: var(--key-h); min-width: 48px; background: var(--hx-accent-dk); font-size: 13px; font-weight: 600; }
+  .esc { flex-shrink: 0; height: var(--key-h); min-width: 48px; font-size: 13px; font-weight: 600; }
   .scroll { display: flex; gap: var(--gap); overflow-x: auto; min-width: 0; }
-  .k { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 5px; background: var(--hx-surface); border: 1px solid var(--hx-border); font-size: 14px; }
+  .k { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 5px; font-size: 14px; }
 </style>

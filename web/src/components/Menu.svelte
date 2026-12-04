@@ -29,18 +29,18 @@
       {:else}<div class="dim">loading…</div>{/each}
     </div>
   {:else if obj}
-    <div class="grid">{#each objs as [ch, l]}<button class="k" onpointerdown={keep} onclick={() => { editor.cmd(`select_textobject_${obj}:${ch}`); obj = null; onClose() }}><b>{ch}</b><i>{l}</i></button>{/each}</div>
+    <div class="grid">{#each objs as [ch, l]}<button class="k key" onpointerdown={keep} onclick={() => { editor.cmd(`select_textobject_${obj}:${ch}`); obj = null; onClose() }}><b>{ch}</b><i>{l}</i></button>{/each}</div>
   {:else}
-    <div class="grid">{#each items as [k, l, f]}<button class="k" onpointerdown={keep} onclick={f}><b>{k}</b><i>{l}</i></button>{/each}</div>
+    <div class="grid">{#each items as [k, l, f]}<button class="k key" onpointerdown={keep} onclick={f}><b>{k}</b><i>{l}</i></button>{/each}</div>
   {/if}
 </div>
 
 <style>
-  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 2px 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; }
+  .menu { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--gap); padding: 2px 3px max(3px, env(safe-area-inset-bottom)); background: var(--hx-night); border-top: 1px solid var(--hx-accent); max-height: 60%; animation: inU .14s ease-out; }
   .head { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; }
   .x { height: 24px; padding: 0 10px; color: var(--hx-accent); }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); overflow-y: auto; }
-  .k { height: var(--key-h); display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--hx-surface); border: 1px solid var(--hx-border); }
+  .k { height: var(--key-h); display: flex; flex-direction: column; align-items: center; justify-content: center; }
   b { font-size: 12px; font-weight: 600; line-height: 14px; } i { font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); }
   .list { display: flex; flex-direction: column; overflow-y: auto; }
   .buf { display: flex; justify-content: space-between; gap: 8px; height: var(--row-h); padding: 0 8px; text-align: left; border-bottom: 1px solid var(--hx-surface); }

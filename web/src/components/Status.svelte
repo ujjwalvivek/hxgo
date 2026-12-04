@@ -1,6 +1,7 @@
 <script>
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
+  import { I } from '../lib/icons.js'
   let { prompt = $bindable(null) } = $props()
   const v = $derived(editor.view)
   const st = $derived(v?.status || {})
@@ -34,22 +35,26 @@
 {:else}
   <div class="status">
     <span data-testid="status-mode" class="mode" class:ins={v?.mode === 'insert'} class:sel={v?.mode === 'select'}>{v?.mode === 'insert' ? 'INS' : v?.mode === 'select' ? 'SEL' : 'NOR'}</span>
-    {#if st.diags?.e}<span class="e">● {st.diags.e}</span>{/if}
-    {#if st.diags?.w}<span class="w">▲ {st.diags.w}</span>{/if}
-    <span class="dim" data-testid="status-pos">{st.pos || '1:1'}</span>
-    {#if st.sels > 1}<span class="acc">{st.sels}×</span>{/if}
-    <span class="ell msg {level}" data-testid="status-msg">{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
-    <button onclick={() => { app.loadProjects(); editor.sock?.reconnect() }} class="off" class:vh={editor.conn === 'open'} data-testid="conn" data-state={editor.conn === 'open' ? 'open' : 'closed'}>{editor.conn === 'connecting' ? '◌' : '⊘'} offline</button>
+    <span class="ell msg {level}" data-testid="status-msg">{#if flash}<span class="ic">{level === 'error' ? I.err : level === 'warn' ? I.warn : I.check}</span>{/if}{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
+    {#if st.sels > 1}<span class="seg acc">{st.sels} sel</span>{/if}
+    {#if st.diags?.e}<span class="seg e"><span class="ic">{I.err}</span>{st.diags.e}</span>{/if}
+    {#if st.diags?.w}<span class="seg w"><span class="ic">{I.warn}</span>{st.diags.w}</span>{/if}
+    {#if v?.doc?.lang}<span class="seg dim">{v.doc.lang}</span>{/if}
+    <span class="seg pos" data-testid="status-pos">{st.pos || '1:1'}</span>
+    <button onclick={() => { app.loadProjects(); editor.sock?.reconnect() }} class="off" class:vh={editor.conn === 'open'} data-testid="conn" data-state={editor.conn === 'open' ? 'open' : 'closed'}><span class="ic" class:spin={editor.conn === 'connecting'}>{editor.conn === 'connecting' ? I.spin : I.refresh}</span>offline</button>
   </div>
 {/if}
 
 <style>
-  .status { flex-shrink: 0; height: 20px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 0; font-size: 11px; background: var(--hx-panel); border-top: 1px solid var(--hx-border); }
-  .mode { height: 20px; line-height: 20px; padding: 0 6px; font-weight: 600; background: var(--hx-accent); color: var(--hx-bg); }
+  .status { flex-shrink: 0; height: 20px; display: flex; align-items: center; gap: 0; font-size: 11px; background: var(--hx-panel); border-top: 1px solid var(--hx-border); }
+  .mode { height: 20px; line-height: 20px; padding: 0 7px; font-weight: 700; letter-spacing: .04em; background: var(--hx-accent); color: var(--hx-bg); transition: background-color .15s; }
   .mode.ins { background: var(--hx-add); } .mode.sel { background: var(--hx-warn); }
+  .msg { flex: 1; padding: 0 6px; color: var(--hx-muted); } .msg.warn { color: var(--hx-warn); } .msg.error { color: var(--hx-err); }
+  .msg .ic { margin-right: 2px; }
+  .seg { height: 20px; line-height: 20px; padding: 0 6px; border-left: 1px solid var(--hx-border); white-space: nowrap; }
+  .pos { background: var(--hx-surface); color: var(--hx-fg); min-width: 44px; text-align: center; }
   .e { color: var(--hx-err); } .w { color: var(--hx-warn); }
-  .msg { flex: 1; } .msg.warn { color: var(--hx-warn); } .msg.error { color: var(--hx-err); }
-  .off { color: var(--hx-warn); padding-right: 8px; white-space: nowrap; }
+  .off { height: 20px; padding: 0 6px; color: var(--hx-night); background: var(--hx-warn); font-weight: 600; white-space: nowrap; }
   .prompt { flex-shrink: 0; display: flex; align-items: center; height: 30px; background: var(--hx-panel); border-top: 1px solid var(--hx-accent); }
   .pfx { width: 26px; text-align: center; color: var(--hx-accent); font-weight: 600; font-size: 14px; }
   .prompt input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; outline: none; padding: 0; }

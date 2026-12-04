@@ -13,6 +13,8 @@ class App {
   issue = $state('')            // why the server can't be used, shown when offline
   fsTick = $state(0)            // bumps on fs_changed so trees refetch
   gitDiff = $state(null)        // {project, path} to show in Git tab
+  repos = $state.raw(null)      // /api/repos reply: git repos under root
+  gitRepo = $state('')          // repo picked in the Git tab ('' = current project)
   trees = $state({})            // project -> /api/tree reply, kept across panel opens
 
   project = $derived(editor.view?.doc?.project || this.picked || this.projects[0]?.name || '')
@@ -37,6 +39,11 @@ class App {
 
   async loadTree(p) {
     try { this.trees[p] = await api('/api/tree?' + qs({ project: p })) } catch (e) { this.trees[p] = { error: e.message } }
+  }
+
+  async loadRepos() {
+    try { const r = await api('/api/repos'); this.repos = r.repos || [] }
+    catch { this.repos = this.projects.filter((p) => p.git).map((p) => ({ name: p.name, branch: null, changes: null })) }
   }
 
   pick(name) { this.picked = name; localStorage.setItem('hx.project', name) }

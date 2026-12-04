@@ -29,6 +29,8 @@ async function check(name) {
   await page.screenshot({ path: `${OUT}/${name}.png` })
 }
 await page.goto(URL)
+await wait(120)
+await page.screenshot({ path: `${OUT}/0-splash.png` })
 await page.waitForSelector('[data-testid=line]')
 await wait(400)
 await check('1-editor')
@@ -49,6 +51,9 @@ await t('file-search').fill('')
 await t('tab-git').tap(); await wait(400)
 await t('git-file').first().locator('button').first().tap(); await wait(300)
 await check('7-git')
+await t('git-repo').tap(); await wait(300)
+await check('7b-repos')
+await t('git-repo').tap()
 await t('panel-close').tap()
 await page.locator('[data-cmd=term]').tap(); await wait(600)
 for (const c of ['cargo run', 'cargo test', 'git status']) { await page.keyboard.type(c); await page.keyboard.press('Enter'); await wait(1300) }

@@ -2,6 +2,7 @@
   // Agent screen (from the right): a thin opencode client. Prompt sits above the keyboard.
   import { agent } from '../lib/agent.svelte.js'
   import { app } from '../lib/app.svelte.js'
+  import { I, toolIcon as tIcon } from '../lib/icons.js'
   let input = $state(''), chat = $state(), inp = $state()
   let menu = $state(false)
   let openReason = $state(new Set())
@@ -42,7 +43,7 @@
 <div class="agent" data-testid="panel-agent">
   <div class="head">
     <button data-testid="agent-close" class="back" onclick={() => app.close()}>Editor ›</button>
-    <button class="ttl ell" onclick={() => (menu = !menu)}>opencode · {modelName} · {session ? `session ${sIdx}` : 'new'} {menu ? '▴' : '▾'}</button>
+    <button class="ttl ell" onclick={() => (menu = !menu)}><span class="ic acc">{I.agent}</span>opencode · {modelName} · {session ? `session ${sIdx}` : 'new'} {menu ? '▴' : '▾'}</button>
   </div>
   {#if menu}
     <div class="menu">
@@ -76,12 +77,12 @@
             <button class="think" onclick={(e) => { e.stopPropagation(); const s = new Set(openReason); s.has(p.id) ? s.delete(p.id) : s.add(p.id); openReason = s }}>
               {openReason.has(p.id) ? p.text.trim() : '▸ thinking'}</button>
           {:else if p.type === 'tool'}
-            <div class="tool {p.state?.status}"><span class="ti">{toolIcon(p.state?.status)}</span><b>{p.tool}</b> <span class="ell">{toolLabel(p)}</span></div>
+            <div class="tool {p.state?.status}"><span class="ti" class:spin={p.state?.status === 'running' || p.state?.status === 'pending'}>{p.state?.status === 'running' || p.state?.status === 'pending' ? I.spin : p.state?.status === 'error' ? I.times : tIcon(p.tool)}</span><b>{p.tool}</b> <span class="ell">{toolLabel(p)}</span></div>
             {#if p.state?.status === 'error'}<div class="err sm">{p.state.error}</div>{/if}
             {#if edits(p) && p.state?.status === 'completed'}
               <div class="acts">
-                <button class="btn out" onclick={(e) => { e.stopPropagation(); const w = edits(p); app.gitDiff = { project: w.split('/')[0], path: w.split('/').slice(1).join('/') }; app.pick(w.split('/')[0]); app.tab = 'git'; app.open('files') }}>View diff</button>
-                <button class="btn" onclick={(e) => { e.stopPropagation(); app.openFile(edits(p)) }}>Open file</button>
+                <button class="btn out" onclick={(e) => { e.stopPropagation(); const w = edits(p); app.gitDiff = { project: w.split('/')[0], path: w.split('/').slice(1).join('/') }; app.pick(w.split('/')[0]); app.tab = 'git'; app.open('files') }}><span class="ic">{I.diff}</span>View diff</button>
+                <button class="btn" onclick={(e) => { e.stopPropagation(); app.openFile(edits(p)) }}><span class="ic">{I.files}</span>Open file</button>
               </div>
             {/if}
           {/if}
@@ -99,20 +100,20 @@
         </div>
       </div>
     {/each}
-    {#if busy}<div class="dim busy">{agent.status === 'retry' ? 'retrying…' : 'working…'}</div>{/if}
+    {#if busy}<div class="dim busy"><span class="ic spin">{I.spin}</span>{agent.status === 'retry' ? 'retrying…' : 'working…'}</div>{/if}
   </div>
 
   <form class="prompt" onsubmit={(e) => { e.preventDefault(); send() }}>
     <label class="f"><span class="vh">Prompt</span>
       <input data-testid="agent-prompt" class="inp" bind:this={inp} bind:value={input} placeholder="ask the agent" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></label>
-    {#if busy}<button type="button" class="sq stop" onclick={() => agent.abort()} aria-label="Stop">■</button>
-    {:else}<button data-testid="agent-send" class="sq" aria-label="Send" disabled={!input.trim()}>↑</button>{/if}
+    {#if busy}<button type="button" class="sq stop" onclick={() => agent.abort()} aria-label="Stop">{I.stop}</button>
+    {:else}<button data-testid="agent-send" class="sq" aria-label="Send" disabled={!input.trim()}>{I.send}</button>{/if}
   </form>
 </div>
 
 <style>
   .agent { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--hx-surface); animation: inR .18s ease-out; font-size: 12px; }
-  .head { flex-shrink: 0; height: 26px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); }
+  .head { flex-shrink: 0; height: 26px; display: flex; align-items: center; border-bottom: 1px solid var(--hx-border); background: linear-gradient(180deg, #4A1C2E, var(--hx-surface)); }
   .back { height: 26px; padding: 0 8px; color: var(--hx-accent); font-weight: 600; }
   .ttl { flex: 1; height: 26px; text-align: right; padding-right: 6px; color: var(--hx-muted); font-size: 11px; }
   .menu { flex-shrink: 0; max-height: 55%; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 8px; background: var(--hx-panel); border-bottom: 1px solid var(--hx-accent); }
@@ -121,18 +122,18 @@
   .mi.on { background: var(--hx-plum); color: var(--hx-fg); font-weight: 600; }
   .chat { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px; display: flex; flex-direction: column; gap: 3px; }
   .hint { padding: 6px 2px; line-height: 17px; }
-  .me { align-self: flex-end; max-width: 88%; background: var(--hx-plum); padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .bot { max-width: 100%; background: var(--hx-panel); padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .me { align-self: flex-end; max-width: 88%; background: linear-gradient(180deg, #7A3550, var(--hx-plum)); border-right: 2px solid var(--hx-accent); animation: fade .15s; padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bot { max-width: 100%; background: var(--hx-panel); border-left: 2px solid var(--hx-rose); animation: fade .15s; padding: 3px 6px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
   .bot pre { margin: 4px 0; padding: 4px 6px; background: var(--hx-night); font: inherit; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
   .think { text-align: left; color: var(--hx-dim); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 16px; }
-  .tool { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--hx-muted); min-width: 0; }
-  .tool b { color: var(--hx-fg); font-weight: 600; } .ti { width: 12px; } .tool.completed .ti { color: var(--hx-add); } .tool.error .ti { color: var(--hx-err); } .tool.running .ti { color: var(--hx-warn); }
+  .tool { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--hx-muted); min-width: 0; padding: 1px 4px; background: rgba(29,9,18,.45); }
+  .tool b { color: var(--hx-fg); font-weight: 600; } .ti { width: 14px; text-align: center; color: var(--hx-accent); } .tool.completed .ti { color: var(--hx-add); } .tool.error .ti { color: var(--hx-err); } .tool.running .ti { color: var(--hx-warn); }
   .acts { display: flex; gap: var(--gap); flex-wrap: wrap; }
   .err { color: var(--hx-err); overflow-wrap: anywhere; } .sm { font-size: 11px; }
   .perm { border: 1px solid var(--hx-warn); padding: 6px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
   .busy { font-size: 11px; }
   .prompt { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; border-top: 1px solid var(--hx-border); background: var(--hx-bg); }
   .f { flex: 1; min-width: 0; } .f .inp { border-color: var(--hx-accent); }
-  .sq { width: 32px; height: 32px; flex-shrink: 0; background: var(--hx-accent-dk); font-size: 16px; font-weight: 600; }
+  .sq { width: 32px; height: 32px; flex-shrink: 0; background: linear-gradient(180deg, #964A65, #843D57); border: 1px solid var(--hx-rose); font-size: 14px; }
   .stop { background: var(--hx-err); color: var(--hx-night); font-size: 12px; }
 </style>
