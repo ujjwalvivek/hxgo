@@ -535,6 +535,9 @@ async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, h: axum::http::HeaderMap,
 struct ClientMsg {
     i: Option<String>,
     r: Option<(u16, u16)>,
+    /// The client lost track of a TUI's screen: send it a blank screen and make the TUI repaint.
+    #[serde(default)]
+    redraw: bool,
 }
 
 /// Output goes out as binary frames (raw bytes; xterm takes Uint8Array), so multibyte
@@ -544,6 +547,7 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
     // so it repaints everything (a resize to the same size is a no-op for ConPTY).
     let mut jiggle = sh.redraws_on_attach();
     let mut settle: Option<(u16, u16)> = None;
+    let mut size: Option<(u16, u16)> = None;
     let (replay, mut rx) = sh.attach(true);
     if !replay.is_empty() && sock.send(Message::Binary(replay.into())).await.is_err() {
         return;
@@ -597,6 +601,7 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
                     Some(Ok(Message::Text(t))) => {
                         if let Ok(c) = serde_json::from_str::<ClientMsg>(t.as_str()) {
                             if let Some((cols, rows)) = c.r {
+                                size = Some((cols, rows));
                                 if std::mem::take(&mut jiggle) {
                                     sh.resize(cols, rows.saturating_sub(1).max(2));
                                     settle = Some((cols, rows));
@@ -606,6 +611,15 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
                                     sh.resize(cols, rows);
                                 }
                                 hold = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(250));
+                            }
+                            if c.redraw && sh.kind == Kind::Opencode && settle.is_none() {
+                                if let Some((cols, rows)) = size {
+                                    let blank = sh.modes.lock().unwrap().restore();
+                                    if sock.send(Message::Binary(blank.into())).await.is_err() { break }
+                                    sh.resize(cols, rows.saturating_sub(1).max(2));
+                                    settle = Some((cols, rows));
+                                    hold = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(120));
+                                }
                             }
                             input = c.i.map(String::into_bytes);
                         }

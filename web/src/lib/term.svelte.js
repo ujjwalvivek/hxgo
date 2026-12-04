@@ -3,6 +3,7 @@
 // (cursor moves, colors, alt screen); the block view reads text back out of its buffer.
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { api, rsock } from './api.js'
 import { app } from './app.svelte.js'
 import { ui } from './ui.svelte.js'
@@ -49,6 +50,8 @@ class Term {
   }
 
   send(d) { this.sock?.send({ i: d }) }
+  /** Agent: ask for a blank screen and a full repaint from the TUI (stale cells after scrolling). */
+  redraw() { if (this.kind !== 'pwsh') this.sock?.send({ redraw: true }) }
 
   mount(el) {
     this.el = el
@@ -72,6 +75,10 @@ class Term {
       allowProposedApi: true, cursorStyle: 'bar', cursorBlink: false, convertEol: false, drawBoldTextInBrightColors: false })
     const fit = new FitAddon()
     t.loadAddon(fit)
+    // modern character widths (emoji, symbols), as ConPTY and TUIs count them; with xterm's
+    // Unicode 6 table a wide glyph shifted the rest of its row and spilled onto the next one
+    t.loadAddon(new Unicode11Addon())
+    t.unicode.activeVersion = '11'
     this.term = t; this.fit = fit
     const p = t.parser
     const mark = (d) => { this.osc(d); return true }

@@ -275,7 +275,7 @@ the old scrollback and a dim `--- hxgo restarted ---` line. Exited or killed ter
 `GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`
 (opencode: `kind:"opencode"`, `title:"opencode"`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.
 
-Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize. Binary frames are raw input.
+Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize, `{"redraw":true}` (opencode only: the server sends a blank screen in the TUI's current modes, then nudges the size so it repaints everything). Binary frames are raw input.
 Input that arrives within 250 ms after a resize is held and then written in order (a redraw can otherwise eat a key).
 Server → client: **binary frames** of raw output bytes (feed to xterm as `Uint8Array`). When the process exits the
 client gets `\r\n[process exited]\r\n` and a Close; the next connect with that id starts a fresh one.

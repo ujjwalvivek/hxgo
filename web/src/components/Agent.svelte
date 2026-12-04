@@ -26,7 +26,7 @@
     } else t.send((up ? '\x1b[A' : '\x1b[B').repeat(n))
   }
   // the screen itself takes no pointer events (xterm would grab focus); taps and swipes land here
-  function ts(e) { y0 = e.touches[0].clientY; acc = 0; moved = false }
+  function ts(e) { y0 = e.touches[0].clientY; acc = 0; moved = false; clearTimeout(rd) }
   function tm(e) {
     if (y0 == null) return
     const y = e.touches[0].clientY, step = t.fontSize * 1.4
@@ -35,7 +35,14 @@
     if (n) { moved = true; acc -= n * step; wheel(n > 0, Math.abs(n)) }
     e.preventDefault()
   }
-  function te(e) { y0 = null; if (!moved) { e.preventDefault(); tapType() } }   // preventDefault: no second, synthetic click
+  // a scroll can leave stale cells behind (partial repaints over a grid that drifted): once the
+  // swipe settles, repaint the whole screen
+  let rd = 0
+  function te(e) {
+    y0 = null
+    if (!moved) { e.preventDefault(); tapType(); return }   // preventDefault: no second, synthetic click
+    clearTimeout(rd); rd = setTimeout(() => t.redraw(), 450)
+  }
 
   const keys = [
     ['esc', () => t.sink.key('Escape')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.sink.key('Tab')],
@@ -47,7 +54,7 @@
 
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
-    <span class="ttl"><Icon n="agent" class="acc" /><span class="ell">opencode <span class="dim">.devlogs</span></span>{#if size}<span class="sz">{size}</span>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
+    <span class="ttl"><Icon n="agent" class="acc" /><span class="ell">opencode <span class="dim">.devlogs</span></span>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
     <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A-</button>
     <button class="hb" data-testid="agent-zoom-in" onclick={() => t.zoom(1)} aria-label="Bigger text">A+</button>
     <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart opencode"><Icon n="refresh" /></button>
