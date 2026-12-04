@@ -155,6 +155,7 @@
   .runl { position: absolute; right: 6px; top: 7px; color: var(--hx-warn); font-size: 10px; }
   .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
   .keys button { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 6px; font-size: 12px; display: grid; place-items: center; }
-  :global(.xterm) { height: 100%; } :global(.xterm .xterm-viewport) { background: transparent !important; overflow-y: auto !important; }
+  /* anchored to the bottom: with the keyboard up the screen keeps its rows and the top is clipped */
+  :global(.xterm) { position: absolute; left: 0; right: 0; bottom: 0; } :global(.xterm .xterm-viewport) { background: transparent !important; overflow-y: auto !important; }
   :global(.xterm .xterm-screen) { max-width: 100%; }
 </style>

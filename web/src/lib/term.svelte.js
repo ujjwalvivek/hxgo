@@ -179,8 +179,15 @@ class Term {
   }
 
   refit() {
-    if (!this.fit || !this.el || !this.el.clientWidth) return
-    try { this.fit.fit() } catch {}
+    if (!this.fit || !this.el || !this.el.clientWidth || !this.term) return
+    let d
+    try { d = this.fit.proposeDimensions() } catch { return }
+    if (!d || !(d.cols > 0) || !(d.rows > 0)) return
+    // While the iOS keyboard is up the rows stay as they were: the screen is anchored to the bottom
+    // (the prompt stays in view) and its top is hidden behind the header. Shrinking the pty made the
+    // program re-lay itself out twice per keyboard open/close, and the screen jumped.
+    const rows = screen.kb && this.term.rows > d.rows ? this.term.rows : d.rows
+    if (d.cols !== this.term.cols || rows !== this.term.rows) this.term.resize(d.cols, rows)
   }
 
   start(project) {
@@ -247,6 +254,9 @@ class Term {
     return null
   }
 }
+
+/** Set by the app: the iOS keyboard is up. */
+export const screen = { kb: false }
 
 // path:line(:col) as printed by rustc, tsc, node, python tracebacks, eslint…
 export const REF = /(?:^|[\s("'`])((?:[A-Za-z]:)?[\w.\-\\/@]*[\w\-]\.[A-Za-z0-9]{1,8})(?::|", line |\()(\d+)(?:[:,](\d+))?/g

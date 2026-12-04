@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { editor } from './lib/editor.svelte.js'
   import { app } from './lib/app.svelte.js'
-  import { term, agentTerm } from './lib/term.svelte.js'
+  import { term, agentTerm, screen } from './lib/term.svelte.js'
   import { ui } from './lib/ui.svelte.js'
   import { tick, wireHaptics, setHaptics } from './lib/haptics.js'
   import { attach, focusKeyboard, blurKeyboard, setSink, getSink, keyboardFocused } from './lib/keyboard.js'
@@ -39,6 +39,7 @@
       const kb = vv && typing() && innerHeight - vv.height > 120
       if (kb) { vh = Math.round(vv.height); vtop = Math.round(vv.offsetTop) }
       else { vh = 0; vtop = 0 }
+      if (screen.kb !== !!kb) { screen.kb = !!kb; if (!kb) { term.refit(); agentTerm.refit() } }
       if ((!kb || scrollY) && !realInput()) scrollTo(0, 0)
     }
     // iOS reports the closed keyboard late; look again once it has settled

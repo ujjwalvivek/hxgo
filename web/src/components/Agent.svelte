@@ -52,6 +52,15 @@
     last = v
   }
   const clearField = () => { if (inp) inp.value = ''; last = '' }
+  // the caret always sits at the end of the field, where opencode's cursor is: a tap or a
+  // long-press inside the field must not move it (edits are mirrored as "back up, retype the tail")
+  const toEnd = () => { if (inp && document.activeElement === inp) { const n = inp.value.length; if (inp.selectionStart !== n || inp.selectionEnd !== n) inp.setSelectionRange(n, n) } }
+  let composing = false
+  $effect(() => {
+    const f = () => { if (!composing) toEnd() }
+    document.addEventListener('selectionchange', f)
+    return () => document.removeEventListener('selectionchange', f)
+  })
   function submit() { t.send('\r'); clearField() }
   function onKey(e) {
     if (e.isComposing) return
@@ -117,7 +126,8 @@
     if (sel) { if (moved && tracking()) mouse(0, at, true); return }
     if (!moved) {
       // a tap clicks where it lands (tabs, buttons, list items); without mouse reporting it opens the prompt
-      if (tracking() && start.c) { mouse(0, start.c); mouse(0, start.c, true) } else t.focusInput?.()
+      // (a click can move opencode's cursor, so the field starts over)
+      if (tracking() && start.c) { mouse(0, start.c); mouse(0, start.c, true); clearField() } else t.focusInput?.()
       return
     }
     // a scroll can leave stale cells behind (partial repaints over a grid that drifted): once the
@@ -129,7 +139,7 @@
 
   const keys = [
     ['esc', () => raw('\x1b')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.send('\t')],
-    ['@up', () => raw('\x1b[A')], ['@down', () => raw('\x1b[B')], ['@left', () => t.send('\x1b[D')], ['@right', () => t.send('\x1b[C')], ['@ret', submit],
+    ['@up', () => raw('\x1b[A')], ['@down', () => raw('\x1b[B')], ['@left', () => t.send('\x1b[D')], ['@right', () => t.send('\x1b[C')], ['@ret', submit], ['clr', () => raw('\x05\x15')], ['home', () => raw('\x01')], ['end', () => raw('\x05')],
     ['sel', () => { sel = !sel; if (!sel) t.term?.clearSelection() }], ['copy', copy], ['paste', paste],
     ['nl', () => t.send('\n')], ['/', () => t.send('/')], ['@', () => t.send('@')], ['!', () => t.send('!')],
     ['C-x', () => t.send('\x18')], ['C-p', () => t.send('\x10')], ['C-c', () => raw('\x03')], ['pgup', () => t.send('\x1b[5~')], ['pgdn', () => t.send('\x1b[6~')],
@@ -148,7 +158,7 @@
   <div class="body" class:sel bind:this={body} data-testid="agent-tap" ontouchstart={ts} ontouchmove={tm} ontouchend={te} onclick={(e) => !onField(e) && t.focusInput?.()}>
     <div class="xt" data-testid="agent-screen" bind:this={xel}></div>
     <textarea bind:this={inp} class="ghost" style={spot} data-testid="agent-input" rows="1" aria-label="type into opencode" autocapitalize="sentences" autocorrect="on" spellcheck="true" enterkeyhint="send"
-      oninput={sync} onkeydown={onKey}></textarea>
+      oninput={sync} onkeydown={onKey} onfocus={() => setTimeout(toEnd)} oncompositionstart={() => (composing = true)} oncompositionend={() => { composing = false; toEnd() }}></textarea>
   </div>
   <div class="keys">{#each keys as [l, f]}<button class="key" data-testid="agent-key-{l}" class:on={(l === 'ctrl' && t.ctrl) || (l === 'sel' && sel)} class:hot={l === '@ret' || (l === 'copy' && sel)} onpointerdown={keep} onclick={f}>{#if l[0] === '@' && l.length > 1}<Icon n={l.slice(1)} />{:else}{l}{/if}</button>{/each}</div>
 </div>
