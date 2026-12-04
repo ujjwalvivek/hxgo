@@ -3,6 +3,7 @@ pub mod engine;
 pub mod frame;
 pub mod gitdiff;
 pub mod lang;
+pub mod session;
 
 use axum::{
     extract::{
@@ -40,6 +41,8 @@ pub struct Shared {
     /// Last applied input/key seq per client id (survives reconnects).
     acks: Mutex<HashMap<String, u64>>,
     tx: broadcast::Sender<Push>,
+    /// Last session JSON written to disk (skip identical writes).
+    last_saved: Mutex<String>,
 }
 
 #[derive(Deserialize)]
@@ -67,8 +70,21 @@ pub fn router(ctx: Ctx) -> Router {
 fn shared(ctx: Ctx) -> Arc<Shared> {
     let loader = lang::init(&ctx.cfg.runtime);
     let (tx, _) = broadcast::channel(64);
+    let mut ed = Editor::new(loader, ctx.cfg.root.clone());
+    let mut last_saved = String::new();
+    if let Some(s) = session::Session::load(&ctx.cfg.root) {
+        let c = ctx.clone();
+        let warnings = s.restore(&mut ed, &|p| c.safe_path(p, false).ok());
+        tracing::info!(buffers = ed.docs.len(), ?warnings, "editor session restored");
+        if !warnings.is_empty() {
+            ed.msg = Some((Level::Warn, warnings.join("; ")));
+        }
+        ed.ensure_cursor_in_view();
+        last_saved = session::Session::capture(&ed).to_json();
+    }
     Arc::new(Shared {
-        ed: Mutex::new(Editor::new(loader, ctx.cfg.root.clone())),
+        last_saved: Mutex::new(last_saved),
+        ed: Mutex::new(ed),
         acks: Mutex::new(HashMap::new()),
         tx,
         ctx,
@@ -80,8 +96,13 @@ fn spawn_background(sh: Arc<Shared>) {
     let s = sh.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
+        let mut n: u64 = 0;
         loop {
             tick.tick().await;
+            n += 1;
+            if n % 4 == 0 {
+                persist(&s);
+            }
             let changed = {
                 let mut ed = s.ed.lock();
                 let cur = ed.cur;
@@ -120,6 +141,19 @@ fn spawn_background(sh: Arc<Shared>) {
             publish(&sh, out);
         }
     });
+}
+
+/// Write the session file if it changed (called about once a second).
+fn persist(sh: &Shared) {
+    let json = session::Session::capture(&sh.ed.lock()).to_json();
+    let mut last = sh.last_saved.lock();
+    if *last == json {
+        return;
+    }
+    match session::save(&sh.ctx.cfg.root, &json) {
+        Ok(()) => *last = json,
+        Err(e) => tracing::warn!("saving editor session: {e}"),
+    }
 }
 
 fn publish(sh: &Shared, out: Outcome) {

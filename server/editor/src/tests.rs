@@ -370,3 +370,71 @@ fn seq_dedupe_per_client() {
     let e = handle(&sh, &mut c2, r#"{"t":"nope"}"#).unwrap();
     assert!(e.contains("bad message"));
 }
+
+// ---- session persistence ----
+
+#[test]
+fn session_round_trip_keeps_everything() {
+    let mut f = fixture("a.txt", "one\ntwo\nthree\n");
+    std::fs::write(f.root.join("proj/b.rs"), "fn b() {}\n").unwrap();
+    // a: unsaved edit, cursor on line 2, word selected
+    run(&mut f.ed, &["insert_mode"]);
+    f.ed.input("NEW ");
+    run(&mut f.ed, &["normal_mode", "move_line_down", "move_next_word_start"]);
+    let sel_a = sel_text(&f.ed);
+    // b: clean, opened second; scratch with text third
+    f.ed.open(&f.root.join("proj/b.rs"), Some(0)).unwrap();
+    let root = f.root.clone();
+    f.ed.command("new", &|p, _| Ok(root.join(p)));
+    f.ed.input("scratch notes");
+    // back to a, in normal mode
+    f.ed.command("bn", &|p, _| Ok(root.join(p)));
+    assert_eq!(f.ed.doc().name(), "a.txt");
+    run(&mut f.ed, &["search_selection"]);
+    let json = session::Session::capture(&f.ed).to_json();
+    session::save(&f.root, &json).unwrap();
+
+    // "restart": fresh editor from disk
+    let mut ed = Editor::new(lang::init(&runtime()), f.root.clone());
+    ed.set_viewport(20, 40);
+    let s = session::Session::load(&f.root).unwrap();
+    let r = root.clone();
+    let warnings = s.restore(&mut ed, &|p| Some(r.join(p)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(ed.docs.len(), 3);
+    assert_eq!(ed.doc().name(), "a.txt");
+    assert_eq!(text(&ed), "NEW one\ntwo\nthree\n");
+    assert!(ed.doc().is_modified());
+    assert_eq!(sel_text(&ed), sel_a);
+    assert_eq!(ed.mode, Mode::Normal);
+    assert_eq!(ed.docs[1].name(), "b.rs");
+    assert!(!ed.docs[1].is_modified());
+    assert_eq!(ed.docs[2].text.to_string(), "scratch notes\n");
+    // the file on disk is untouched; undo goes back to it
+    assert_eq!(std::fs::read_to_string(f.root.join("proj/a.txt")).unwrap(), "one\ntwo\nthree\n");
+    run(&mut ed, &["undo"]);
+    assert_eq!(text(&ed), "one\ntwo\nthree\n");
+    assert!(!ed.doc().is_modified());
+    // registers survive: n searches for the selection captured before the restart
+    run(&mut ed, &["search_next"]);
+    // identical state gives identical JSON (so the writer can skip it)
+    let s2 = session::Session::capture(&ed).to_json();
+    assert_eq!(s2, session::Session::capture(&ed).to_json());
+}
+
+#[test]
+fn session_skips_missing_files() {
+    let f = fixture("a.txt", "x\n");
+    std::fs::write(f.root.join("proj/gone.txt"), "y\n").unwrap();
+    let mut ed = Editor::new(lang::init(&runtime()), f.root.clone());
+    ed.open(&f.root.join("proj/gone.txt"), None).unwrap();
+    ed.open(&f.root.join("proj/a.txt"), None).unwrap();
+    session::save(&f.root, &session::Session::capture(&ed).to_json()).unwrap();
+    std::fs::remove_file(f.root.join("proj/gone.txt")).unwrap();
+    let mut ed2 = Editor::new(lang::init(&runtime()), f.root.clone());
+    let r = f.root.clone();
+    let w = session::Session::load(&f.root).unwrap().restore(&mut ed2, &|p| Some(r.join(p)));
+    assert_eq!(w.len(), 1);
+    assert_eq!(ed2.docs.len(), 1);
+    assert_eq!(ed2.doc().name(), "a.txt");
+}

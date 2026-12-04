@@ -495,6 +495,51 @@ impl Editor {
             .collect()
     }
 
+    // ---------------------------------------------------------------- session restore
+
+    pub fn registers(&self) -> (Vec<String>, Option<String>) {
+        (self.register.clone(), self.last_search.clone())
+    }
+
+    /// Add a buffer from a saved session. `text` is the unsaved content (None = as on disk); it
+    /// is applied as one undoable change over the disk version so the buffer shows modified.
+    pub fn restore_doc(&mut self, path: Option<PathBuf>, text: Option<Rope>, sel: Option<Selection>, top: usize) {
+        let disk = path
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|b| Rope::from(String::from_utf8_lossy(&b).as_ref()))
+            .unwrap_or_else(|| if path.is_none() { Rope::from("\n") } else { Rope::new() });
+        let id = self.next_id;
+        self.next_id += 1;
+        let loader = self.loader.clone();
+        let mut doc = Doc::new(id, path, disk, &loader);
+        if let Some(t) = text {
+            if doc.text != t {
+                let tx = helix_core::diff::compare_ropes(&doc.text, &t);
+                doc.apply(&tx, &loader);
+                doc.commit();
+            }
+        }
+        if let Some(sel) = sel {
+            let len = doc.text.len_chars();
+            let sel = sel.transform(|r| Range::new(r.anchor.min(len), r.head.min(len)));
+            doc.set_selection(sel);
+        }
+        doc.top = top.min(doc.visible_lines().saturating_sub(1));
+        self.docs.push(doc);
+    }
+
+    /// Drop the startup scratch buffer if anything was restored and pick the active buffer.
+    pub fn finish_restore(&mut self, cur: Option<usize>, insert: bool, register: Vec<String>, last_search: Option<String>) {
+        if self.docs.len() > 1 {
+            self.docs.remove(0);
+        }
+        self.cur = cur.unwrap_or(0).min(self.docs.len() - 1);
+        self.mode = if insert { Mode::Insert } else { Mode::Normal };
+        self.register = register;
+        self.last_search = last_search;
+    }
+
     // ---------------------------------------------------------------- viewport
 
     pub fn ensure_cursor_in_view(&mut self) {

@@ -26,6 +26,10 @@ Web: `web/` Svelte 5 + Vite. Build output `web/dist` is served by the exe.
 
 The server owns all editor state (open buffers, selections, history, mode, scroll). State lives in a
 process-global editor, **not** per connection, so a phone that sleeps and reconnects gets its session back.
+The session also survives a server restart: about once a second (when something changed) the server writes open
+buffers (full text of unsaved ones), selections, scroll, mode, active buffer, the yank register and last search to
+`<HXGO_ROOT>\.hxgo\editor-session.json`, and restores it at startup. Undo history is not kept; a restored unsaved
+buffer shows modified and `u` goes back to the version on disk. Files that vanished are dropped with a `status.msg` warning.
 Only one client is expected; if two connect, both get frames.
 
 ### Client → server
