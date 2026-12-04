@@ -49,6 +49,8 @@ class UI {
   async start() {
     try { this.apply(await api('/api/state')) } catch {}
     this.loaded = true
+    // refused while another device held hxgo: read the PC's state again after taking over
+    app.onRegain.push(async () => { try { this.apply(await api('/api/state')) } catch {} })
     $effect.root(() => {
       $effect(() => {
         const s = this.snapshot()

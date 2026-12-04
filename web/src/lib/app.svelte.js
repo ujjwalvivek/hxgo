@@ -1,5 +1,5 @@
 // App-wide state: which sheet is open, projects, git status, live fs/git events.
-import { api, qs, rsock } from './api.js'
+import { api, qs, rsock, gate } from './api.js'
 import { editor } from './editor.svelte.js'
 
 class App {
@@ -17,10 +17,22 @@ class App {
   gitRepo = $state('')          // repo picked in the Git tab ('' = current project)
   trees = $state({})            // project -> /api/tree reply, kept across panel opens
 
+  onRegain = []                 // reloads to run after taking hxgo back from another device
+
   project = $derived(editor.view?.doc?.project || this.picked || this.projects[0]?.name || '')
 
   async start() {
     this.loadProjects()
+    // a load refused while another device held hxgo left projects empty: load again once we hold it
+    let blocked = gate.state !== 'ok'
+    gate.listeners.add(() => {
+      if (gate.state !== 'ok') { blocked = true; return }
+      if (!blocked) return
+      blocked = false
+      this.issue = ''
+      this.loadProjects()
+      for (const f of this.onRegain) f()
+    })
     rsock('/ws/events', {
       onmessage: (d) => {
         let m; try { m = JSON.parse(d) } catch { return }
@@ -34,7 +46,10 @@ class App {
 
   async loadProjects() {
     try { const r = await api('/api/projects'); this.root = r.root || ''; this.projects = r.projects || []; this.issue = ''; if (this.project) this.loadTree(this.project) }
-    catch (e) { this.issue = e.message === 'Failed to fetch' ? 'server not reachable' : e.message; this.say(this.issue, 'error') }
+    catch (e) {
+      if (gate.state !== 'ok') return // the elsewhere wall explains it; reloaded on takeover
+      this.issue = e.message === 'Failed to fetch' ? 'server not reachable' : e.message; this.say(this.issue, 'error')
+    }
   }
 
   async loadTree(p) {
