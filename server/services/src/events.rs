@@ -72,6 +72,10 @@ fn classify(ctx: &Ctx, batch: Vec<PathBuf>) -> (BTreeSet<PathBuf>, BTreeSet<Stri
         let Ok(rel) = p.strip_prefix(&ctx.cfg.root) else { continue };
         let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         let Some(project) = parts.first() else { continue };
+        // Only real projects: skips <root>/.hxgo (editor session, rewritten often) and other dot folders.
+        if parts.len() > 1 && !hxgo_common::valid_name(project) {
+            continue;
+        }
         if let Some(i) = parts.iter().position(|c| is_skipped(c)) {
             // .git/index, HEAD, refs/* moving means status/branch changed; objects/ and locks don't.
             if parts[i].eq_ignore_ascii_case(".git") {
@@ -167,6 +171,7 @@ mod tests {
                 root.join("b/.git/objects/ab/cd"),
                 root.join("b/node_modules/x/y.js"),
                 PathBuf::from("/elsewhere/z"),
+                root.join(".hxgo/editor-session.json"),
             ],
         );
         assert_eq!(p.into_iter().collect::<Vec<_>>(), vec![root.join("a/src/main.rs")]);
