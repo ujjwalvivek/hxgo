@@ -55,6 +55,8 @@ test('haptics toggle from the switcher, saved in server-side UI state', async ({
 
 test('switcher commands run editor actions (save, next buffer)', async ({ page, app, ed }) => {
   const p = scratch('swcmd.txt', 'one\n')
+  // "next buffer" needs a second buffer, even when this test runs on its own
+  await ed.open(scratch('swcmd-other.txt', 'other\n'))
   await show(ed, app, p)
   await ed.cmd('insert_mode'); await ed.input('X'); await ed.cmd('normal_mode')
   await runCommand(page, app, 'save')
