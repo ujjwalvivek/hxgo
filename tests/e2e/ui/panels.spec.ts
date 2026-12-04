@@ -2,7 +2,7 @@
 import { disk, writeDisk } from '../lib/env'
 import { git } from '../lib/fixtures'
 import { Api } from '../lib/test'
-import { expect, keyboardDown, lineText, show, test } from '../lib/ui'
+import { expect, keyboardDown, lineText, padBlocked, show, test } from '../lib/ui'
 
 test.describe('files panel', () => {
   test('opens at 88% width over a dimmed editor and hides the pad', async ({ page, app }) => {
@@ -13,7 +13,7 @@ test.describe('files panel', () => {
     expect(b.x).toBeLessThanOrEqual(1)
     expect(b.width / w).toBeGreaterThan(0.85)
     expect(b.width / w).toBeLessThan(0.91)
-    await expect(app.pad).toBeHidden()
+    await expect.poll(() => padBlocked(page), { message: 'pad must not be tappable under the panel' }).toBe(true)
     expect(await keyboardDown(page)).toBe(true)
   })
 
@@ -46,7 +46,7 @@ test.describe('files panel', () => {
     if (!(await app.files.item('beta/hello.txt').isVisible())) await app.files.item('beta').tap()
     await app.files.item('beta/hello.txt').tap()
     await expect(app.files.panel).toBeHidden()
-    await expect(app.docName).toHaveText('hello.txt')
+    await expect(app.docName).toHaveText(/(^|\/)hello\.txt$/)
     expect(await lineText(page, 0)).toBe('hello from beta')
   })
 
@@ -59,7 +59,7 @@ test.describe('files panel', () => {
     await expect(app.files.results.first()).toHaveAttribute('data-path', 'alpha/src/lib.rs')
     await app.files.result('alpha/src/lib.rs').tap()
     await expect(app.files.panel).toBeHidden()
-    await expect(app.docName).toHaveText('lib.rs')
+    await expect(app.docName).toHaveText(/(^|\/)lib\.rs$/)
     expect(await lineText(page, 0)).toBe('pub fn add(a: i32, b: i32) -> i32 {')
     expect(await keyboardDown(page)).toBe(true)
   })
@@ -185,7 +185,7 @@ test.describe('terminal', () => {
     await expect(block).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
     await block.getByTestId('term-ref').filter({ hasText: 'src/lib.rs:2' }).last().tap()
     await expect(app.term.panel).toBeHidden()
-    await expect(app.docName).toHaveText('lib.rs')
+    await expect(app.docName).toHaveText(/(^|\/)lib\.rs$/)
     await expect(app.status.pos).toHaveText(/^2:5$/)
   })
 
@@ -205,7 +205,7 @@ test.describe('agent', () => {
     const b = (await app.agent.panel.boundingBox())!
     expect(b.width).toBeGreaterThanOrEqual(vp.width - 1)
     await expect(app.agent.prompt).toBeVisible()
-    await expect(app.pad).toBeHidden()
+    await expect.poll(() => padBlocked(page)).toBe(true) // after the slide-in
     await app.agent.close.tap()
     await expect(app.agent.panel).toBeHidden()
     await expect(app.pad).toBeVisible()

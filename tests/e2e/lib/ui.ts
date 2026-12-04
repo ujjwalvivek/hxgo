@@ -23,7 +23,8 @@ export const test = base.extend<{ app: ReturnType<typeof sel> }>({
 /** Open a file through the protocol and wait for the UI to show it. */
 export async function show(ed: Edit, app: ReturnType<typeof sel>, wire: string) {
   await ed.open(wire)
-  await expect(app.docName).toHaveText(wire.split('/').pop()!)
+  // doc-name may show the path inside the project ("src/main.rs"); it must end with the file name
+  await expect(app.docName).toHaveText(new RegExp(`(^|/)${esc(wire.split('/').pop()!)}$`))
 }
 
 /** Text of one rendered line, as the user sees it (gutter excluded). */
@@ -59,5 +60,22 @@ export async function keyboardDown(page: Page) {
   return page.evaluate(() => {
     const a = document.activeElement
     return !a || a === document.body || !(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || (a as HTMLElement).isContentEditable)
+  })
+}
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The pad can't be tapped: hidden, or covered by a panel/scrim at its center. */
+export async function padBlocked(page: Page) {
+  return page.evaluate(() => {
+    const pad = document.querySelector('[data-testid="pad"]') as HTMLElement | null
+    if (!pad || pad.offsetParent === null) return true
+    const r = pad.getBoundingClientRect()
+    if (r.width === 0 || r.height === 0) return true
+    for (const [fx, fy] of [[0.25, 0.5], [0.5, 0.5], [0.75, 0.5]]) {
+      const el = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)
+      if (el && pad.contains(el)) return false
+    }
+    return true
   })
 }

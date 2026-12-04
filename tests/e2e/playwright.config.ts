@@ -7,6 +7,10 @@ const phone = (name: keyof typeof devices) => ({
   // Playwright's iPhone descriptors already set isMobile + hasTouch + WebKit; be explicit anyway.
   hasTouch: true,
   isMobile: true,
+  // Real runs use WebKit (what iOS Safari is). Where WebKit can't be installed, HXGO_E2E_BROWSER=chromium
+  // runs the same phone sizes in Chromium; HXGO_E2E_BROWSER_PATH points at a browser binary to use.
+  ...(process.env.HXGO_E2E_BROWSER ? { browserName: process.env.HXGO_E2E_BROWSER as 'chromium' | 'webkit' } : {}),
+  ...(process.env.HXGO_E2E_BROWSER_PATH ? { launchOptions: { executablePath: process.env.HXGO_E2E_BROWSER_PATH } } : {}),
 })
 
 export default defineConfig({

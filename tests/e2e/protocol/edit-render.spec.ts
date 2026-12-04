@@ -84,7 +84,7 @@ test('git diff gutter vs HEAD: mod and add', async ({ ed }) => {
   await ed.open('alpha/src/main.rs')
   // the diff may be computed in the background: allow a follow-up frame
   const f = await ed.waitFor<any>((m) => m.t === 'frame' && m.doc.path === 'alpha/src/main.rs' && m.lines.some((l: any) => l.diff), mark, 3000)
-  const by = (n: number) => f.lines.find((l) => l.n === n)!
+  const by = (n: number) => f.lines.find((l: any) => l.n === n)!
   expect(by(0).diff).toBeNull()
   expect(by(3).diff).toBe('mod')
   expect(by(8).text).toBe('        // printed')

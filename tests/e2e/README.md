@@ -33,6 +33,8 @@ Server output goes to `tests/e2e/.state/server.log`.
 | `HXGO_E2E_PORT` | port for the suite's server (default 8799; the auth tests also use 8798 and 8797) |
 | `HXGO_E2E_URL` + `HXGO_E2E_ROOT` | use a server you already started; fixtures are rebuilt inside its root (alpha/beta/gamma are wiped) |
 | `HXGO_E2E_KEEP=1` | keep the temp fixture folder after the run |
+| `HXGO_E2E_BROWSER=chromium` | run the phone projects in Chromium instead of WebKit (stand-in where WebKit can't be installed) |
+| `HXGO_E2E_BROWSER_PATH` | browser executable to launch |
 | `HXGO_E2E_AGENT=1` | also test the opencode proxy (starts opencode) |
 
 The editor is process-global, so everything runs in one worker, in order. Each editor test opens its own

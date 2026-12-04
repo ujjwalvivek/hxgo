@@ -48,13 +48,15 @@ test('tapping pad keys never focuses an input (keyboard stays down)', async ({ p
   }
 })
 
-test('theme: pastel rose and JetBrains Mono', async ({ page, app }) => {
+test('theme: cat rose palette and JetBrains Mono', async ({ page, app }) => {
+  // hxgo-assets/palette.json "cat rose": bg #2A0E1A
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-  expect(bg).toBe('rgb(251, 239, 241)')
+  expect(bg).toBe('rgb(42, 14, 26)')
   const font = await app.editor.evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(font).toMatch(/JetBrains Mono/i)
+  expect(font).toMatch(/hx mono|JetBrains/i)
   await document_fonts_ready(page)
-  expect(await page.evaluate(() => document.fonts.check('12px "JetBrains Mono"'))).toBe(true)
+  const fam = font.split(',')[0].trim()
+  expect(await page.evaluate((f) => document.fonts.check(`12px ${f}`), fam), `${fam} loaded`).toBe(true)
 })
 
 test('screenshot for visual review', async ({ page, app, ed }, info) => {

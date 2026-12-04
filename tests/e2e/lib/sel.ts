@@ -19,7 +19,7 @@ export const sel = (page: Page) => {
     pad: t('pad'),
     key: (cmd: string) => page.locator(`[data-testid="pad"] [data-cmd="${cmd}"]`),
     keyrow: t('keyrow'),
-    rowKey: (k: string) => page.locator(`[data-testid="keyrow"] [data-key="${k}"]`),
+    rowKey: (k: string) => page.locator(`[data-testid="keyrow"] [data-key=${JSON.stringify(k)}]`),
     cmdline: t('cmdline'),
     searchline: t('searchline'),
     files: {
