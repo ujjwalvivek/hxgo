@@ -154,16 +154,18 @@
   .r > :global(.ico) { align-self: center; margin-right: 6px; }
   .r .ell { align-self: center; }
   /* indent guides: one hairline per level, drawn by real elements */
-  .gd { flex: 0 0 12px; margin-left: 0; border-right: 1px solid var(--hx-border); margin-right: 3px; width: 9px; flex-basis: 9px; }
-  .gd:first-child { margin-left: 4px; }
+  .gd { flex: 0 0 8px; border-right: 1px solid var(--hx-border); margin-right: 4px; }
+  .gd:first-child { margin-left: 0; }
   .r :global(.chev) { width: 12px; height: 12px; margin: 0 2px 0 1px; color: var(--hx-dim); align-self: center; }
   .sp { display: inline-block; width: 15px; flex-shrink: 0; }
   .r :global(.fo) { color: var(--hx-muted); margin-right: 6px; }
   .r :global(.acc) { color: var(--hx-accent); margin-right: 6px; }
   .lbl { flex: 1; display: flex; align-items: center; text-align: left; min-height: var(--row-h); }
   .proj { font-weight: 600; } .proj.on .lbl { color: var(--hx-accent); }
-  .file { border-left: 2px solid transparent; }
-  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; border-left-color: var(--hx-accent); }
+  /* the selected-file marker is drawn over the row edge, so file and folder rows share one indent */
+  .file { position: relative; }
+  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; }
+  .file.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--hx-accent); }
   .file:active, .lbl:active { background-color: var(--hx-plum); }
   .file .ell { flex: 1; }
   .g { width: 16px; text-align: center; flex-shrink: 0; align-self: center; font-size: 10px; }
@@ -171,6 +173,6 @@
   .m { color: var(--hx-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .note { color: var(--hx-muted); font-size: 11px; padding: 6px 8px; }
   .inp.sm { height: 26px; }
-  .np { flex-shrink: 0; border-style: dashed; }
+  .np { flex-shrink: 0; justify-content: flex-start; border-color: var(--hx-border); color: var(--hx-muted); font-weight: 400; }
   .newp { display: flex; gap: var(--gap); flex-shrink: 0; }
 </style>
