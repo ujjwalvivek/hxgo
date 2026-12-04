@@ -22,6 +22,19 @@ Web: `web/` Svelte 5 + Vite. Build output `web/dist` is served by the exe.
 
 ---
 
+## 0. One client at a time
+
+Only one phone (client) may use hxgo at once. Enforced by the global guard in `server/src/main.rs`, so it covers every route.
+- **Client id:** `?client=<id>` on every WebSocket, `X-Hxgo-Client: <id>` on every fetch (the same stable id `hello` sends).
+  No client id means no limit (scripts, tests).
+- **Busy:** a non-holder's WebSocket is accepted, sent `{"t":"busy","by":"<client>","since":<ms>}` and closed with code
+  4409; HTTP answers 409 `{"code":"busy"}`.
+- **Take over:** `?takeover=1` on a socket, `X-Hxgo-Takeover: 1` on a fetch, or `POST /api/session {"take":true}`.
+  `GET /api/session` returns the current holder.
+- **Evicted:** the old holder gets `{"t":"evicted","by":"<client>"}` and close 4410 on `/ws/events` and `/ws/pty`; the UI
+  then closes its own `/ws/edit`.
+- The holder is released 30 s after its last socket closes.
+
 ## 1. Editor — `GET /ws/edit` (WebSocket, JSON text frames)
 
 The server owns all editor state (open buffers, selections, history, mode, scroll). State lives in a
@@ -185,6 +198,11 @@ Errors: non-2xx with `{"error":"…"}`.
 - `POST /api/git/push` / `POST /api/git/fetch` / `POST /api/git/pull` `{"project"}` → `{"ok":true,"output":"…"}`
 - `GET /api/git/diff?project=p&path=src/main.rs` → `{"diff":"unified diff text"}`
 After any mutating call publish `Event::GitChanged`.
+
+### Quick switcher — `POST /api/switch`
+`{"q":"mai","limit":50,"extra":[{"kind":"buffer","label":"main.rs",…}]}` → `{"items":[{"kind","label","score","indices",…}]}`,
+fuzzy-ranked over the `extra` items (the UI passes open buffers from `GET /api/buffers`), git repos and files.
+Extra fields on an item are passed through.
 
 ### UI state — `/api/state`
 A JSON object the UI owns (open panel, selected repo, tabs…), stored server-side in `<data>/ui-state.json`.
