@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 
 /// Languages hxgo starts servers for (kept small on purpose).
 pub const LANGUAGES: &[&str] =
-    &["rust", "typescript", "javascript", "tsx", "jsx", "html", "css", "scss", "json", "jsonc", "python", "zig"];
+    &["rust", "typescript", "javascript", "tsx", "jsx", "html", "css", "scss", "json", "jsonc", "python", "zig", "markdown"];
 
 /// Extra Python servers (not in languages.toml's python list).
 const EXTRA_PYTHON: &[(&str, &str, &[&str])] =

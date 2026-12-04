@@ -177,7 +177,7 @@ quick switcher; switch with `{"t":"switch","id":N}` on `/ws/edit`.
 **Language servers.** The editor starts language servers itself (stdio, one per project root and server) when a file
 of that language opens, and syncs the full text every 250 ms after edits. A server that is not installed is skipped
 quietly; the file still opens with highlighting. Covered: Rust, TypeScript/JavaScript (+ TSX/JSX), HTML, CSS/SCSS,
-JSON, Python, Zig. Install whichever you want (any one per language is enough):
+JSON, Python, Zig, Markdown. Install whichever you want (any one per language is enough):
 
 | language | server | install (Windows, pwsh) |
 |---|---|---|
@@ -186,6 +186,7 @@ JSON, Python, Zig. Install whichever you want (any one per language is enough):
 | HTML, CSS, JSON | vscode-langservers-extracted | `npm i -g vscode-langservers-extracted` |
 | Python | pyright (preferred), basedpyright, pylsp, ruff | `npm i -g pyright` (ruff, if installed, adds lint diagnostics) |
 | Zig | zls | `winget install zigtools.zls` (needs a matching `zig` on PATH) |
+| Markdown | marksman (links, headings, references) | `winget install Artempyanykh.Marksman` |
 
 Restart hxgo after installing a server. Roots: the topmost folder under the project with a root marker
 (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig`…), else the project folder.
