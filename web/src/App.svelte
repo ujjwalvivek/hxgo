@@ -11,6 +11,7 @@
   import Pad from './components/Pad.svelte'
   import KeyRow from './components/KeyRow.svelte'
   import Menu from './components/Menu.svelte'
+  import Switcher, { switchSink } from './components/Switcher.svelte'
   import Panel from './components/Panel.svelte'
   import Terminal from './components/Terminal.svelte'
   import Agent from './components/Agent.svelte'
@@ -39,11 +40,12 @@
   setSink(editorSink)
 
   let prompt = $state(null)   // '/' | ':' | null
-  let menu = $state(false)
+  let menu = $state(false)   // false | 'switch' | 'grid'
   const mode = $derived(editor.view?.mode || 'normal')
 
   // called from a tap, so iOS lets us open the keyboard
   function enterInsert(cmd) { menu = false; focusKeyboard(editorSink); editor.cmd(cmd) }
+  function closeMenu() { menu = false; if (getSink() === switchSink) { setSink(editorSink); blurKeyboard() } }
   function esc() { editor.cmd('normal_mode'); blurKeyboard() }
   function openSheet(s) {
     menu = false
@@ -65,7 +67,7 @@
       lastSheet = s
     }
     if (!s && m === 'normal' && getSink() === editorSink && keyboardFocused()) blurKeyboard()
-    if (!s) setSink(editorSink)
+    if (!s && getSink() !== switchSink) setSink(editorSink)
   })
   function codeTap() { if (mode === 'insert' && !app.sheet && !keyboardFocused()) focusKeyboard(editorSink) }
 
@@ -83,12 +85,14 @@
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->
+    {:else if menu === 'switch'}
+      <Switcher onClose={closeMenu} onInsert={enterInsert} onGrid={() => { blurKeyboard(); menu = 'grid' }} onSheet={openSheet} />
     {:else if menu}
-      <Menu onClose={() => (menu = false)} onInsert={enterInsert} />
+      <Menu onClose={closeMenu} onInsert={enterInsert} />
     {:else if mode === 'insert'}
       <KeyRow onEsc={esc} />
     {:else}
-      <Pad onInsert={enterInsert} onPrompt={(p) => { blurKeyboard(); prompt = p }} onMenu={() => (menu = true)} onSheet={openSheet} />
+      <Pad onInsert={enterInsert} onPrompt={(p) => { blurKeyboard(); prompt = p }} onMenu={() => { menu = 'switch'; focusKeyboard(switchSink) }} onSheet={openSheet} />
     {/if}
 
     {#if app.sheet === 'files'}<Panel />{/if}

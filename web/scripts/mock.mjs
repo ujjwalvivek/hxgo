@@ -226,6 +226,17 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/git/stage' || p === '/api/git/unstage') { const b = await body(req); for (const f of git.files) if (b.paths.includes(f.path)) f.staged = p.endsWith('/stage'); return json(res, { ok: true }) }
   if (p === '/api/git/commit') { const b = await body(req); git.log.unshift({ hash: Math.random().toString(16).slice(2, 9), subject: b.message, when: 'now' }); git.files = git.files.filter((f) => !f.staged); git.ahead++; return json(res, { hash: git.log[0].hash }) }
   if (p.startsWith('/api/git/')) return json(res, { ok: true, output: 'Everything up-to-date' })
+  if (p === '/api/buffers') return json(res, { items: [{ id: 1, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, current: true }, { id: 2, path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', project: 'notes-cli', modified: false, current: false }] })
+  if (p === '/api/switch') {
+    const b = await body(req), q = (b.q || '').toLowerCase()
+    const fz = (f) => { const idx = []; let j = 0; for (let i = 0; i < f.length && j < q.length; i++) if (f[i].toLowerCase() === q[j]) { idx.push(i); j++ } return j === q.length ? idx : null }
+    const rank = { buffer: 0, command: 1, repo: 2, file: 3 }, items = []
+    for (const x of b.extra || []) { const i = fz(x.label); if (i) items.push({ ...x, indices: i, score: 100 - x.label.length }) }
+    for (const r of projects.filter((x) => x.git)) { const i = fz(r.name); if (i) items.push({ kind: 'repo', label: r.name, project: r.name, indices: i, score: 90 }) }
+    for (const f of Object.keys(FILES)) { const i = fz(f); if (i) items.push({ kind: 'file', label: f, path: f, project: f.split('/')[0], indices: i, score: 80 - f.length }) }
+    items.sort((a, z) => z.score - a.score || rank[a.kind] - rank[z.kind])
+    return json(res, { items: items.slice(0, b.limit || 40) })
+  }
   if (p === '/api/state') { if (req.method === 'GET') return json(res, uiState); const b = await body(req); if (req.method === 'PUT') uiState = b; else for (const [k, v] of Object.entries(b)) v === null ? delete uiState[k] : (uiState[k] = v); return json(res, { ok: true }) }
   if (p === '/api/shells') return json(res, [...shells.values()].map((s) => ({ id: s.id, project: 'notes-cli', title: 'pwsh · notes-cli', alive: true })))
   if (p === '/api/shells/kill') { shells.delete((await body(req)).id); return json(res, { ok: true }) }
@@ -271,6 +282,7 @@ server.on('upgrade', (req, sock, head) => {
         } else if (m.t === 'tap') { ed.cur = { l: m.line, c: m.col }; ed.sel = null; clamp() }
         else if (m.t === 'scroll') ed.top = Math.max(0, Math.min(ed.lines.length - 1, m.top))
         else if (m.t === 'command') { if (m.line === 'w') { ed.modified = false; ws.send(JSON.stringify({ t: 'msg', level: 'info', text: `saved ${ed.path}` })) } else ws.send(JSON.stringify({ t: 'msg', level: 'warn', text: `mock: :${m.line}` })) }
+        else if (m.t === 'switch') { const pth = m.id === 2 ? 'notes-cli/Cargo.toml' : 'notes-cli/src/main.rs'; ed.path = pth; ed.lines = (FILES[pth] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
         else if (m.t === 'open') { ed.path = m.path; ed.lines = (FILES[m.path] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: m.line || 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
         else if (m.t === 'buffers') return ws.send(JSON.stringify({ t: 'buffers', items: [{ path: ed.path, name: path.basename(ed.path), modified: ed.modified, current: true }, { path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', modified: false, current: false }] }))
         setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify(frame(client))), Number(process.env.LAG || 60))
