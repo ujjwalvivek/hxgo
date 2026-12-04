@@ -3,7 +3,7 @@
   // except the keys that enter insert mode, which open the keyboard in the same tap.
   import { editor } from '../lib/editor.svelte.js'
   import { term } from '../lib/term.svelte.js'
-  import { agent } from '../lib/agent.svelte.js'
+  import { agentTerm } from '../lib/term.svelte.js'
   import { keep } from '../lib/keyboard.js'
   import { I } from '../lib/icons.js'
   let { onInsert, onPrompt, onMenu, onSheet } = $props()
@@ -11,7 +11,7 @@
   const c = (name) => () => editor.cmd(name)
   const modified = $derived(!!editor.view?.doc?.modified)
   const running = $derived(term.blocks.length > 0 && term.blocks.at(-1).exit == null)
-  const busy = $derived(agent.status !== 'idle')
+  const busy = $derived(agentTerm.conn === 'open')
   const move = [
     ['b', 'word ◀', c('move_prev_word_start'), 'move_prev_word_start'], ['k', 'up', c('move_line_up'), 'move_line_up'], ['w', 'word ▶', c('move_next_word_start'), 'move_next_word_start'],
     ['h', 'left', c('move_char_left'), 'move_char_left'], ['j', 'down', c('move_line_down'), 'move_line_down'], ['l', 'right', c('move_char_right'), 'move_char_right'],
@@ -30,7 +30,7 @@
   <div class="g4">
     <button data-cmd="files" class="key t" onpointerdown={keep} onclick={() => onSheet('files')}><span class="ic">{I.files}</span>Files</button>
     <button data-cmd="term" class="key t" onpointerdown={keep} onclick={() => onSheet('term')}><span class="ic">{I.term}</span>Term{#if running}<span class="dot run"></span>{/if}</button>
-    <button data-cmd="agent" class="key t" onpointerdown={keep} onclick={() => onSheet('agent')}><span class="ic">{I.agent}</span>Agent{#if busy}<span class="dot run"></span>{/if}</button>
+    <button data-cmd="agent" class="key t" onpointerdown={keep} onclick={() => onSheet('agent')}><span class="ic">{I.agent}</span>Agent{#if busy}<span class="dot on"></span>{/if}</button>
     <button data-cmd="save" class="key t" class:hot={modified} onpointerdown={keep} onclick={() => editor.command('w')}><span class="ic">{I.save}</span>:w{#if modified}<span class="dot"></span>{/if}</button>
   </div>
   <div class="two">
@@ -51,6 +51,7 @@
   .t.hot .ic { color: var(--hx-fg); }
   .dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; background: var(--hx-fg); }
   .dot.run { background: var(--hx-warn); animation: pulse 1s ease-in-out infinite; }
+  .dot.on { background: var(--hx-add); }
   .ins { border-color: var(--hx-rose); }
   b { font-size: 12px; font-weight: 600; line-height: 14px; }
   i { font-style: normal; font-size: 8.5px; line-height: 10px; color: var(--hx-muted); }

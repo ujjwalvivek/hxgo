@@ -144,6 +144,39 @@ function ptyInput(s, d) {
   }
 }
 
+// ---------------- fake opencode TUI (kind=opencode): alt screen, box-drawn input, mouse reporting
+const oc = { cols: 80, rows: 24, input: '', msgs: [['assistant', 'opencode (mock) in C:\\Users\\Vivi\\.devlogs. Ask me anything.']], log: '', clients: new Set(), started: false }
+oc.out = (d) => { oc.log = (oc.log + d).slice(-262144); for (const c of oc.clients) c.send(Buffer.from(d, 'utf8'), { binary: true }) }
+function ocDraw() {
+  const W = oc.cols, H = oc.rows, at = (r, c) => `\x1b[${r};${c}H`
+  const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t.padEnd(n))
+  let o = '\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[H\x1b[48;2;29;9;18m'
+  o += at(1, 1) + '\x1b[1;38;2;211;146;167m' + fit(' opencode  \x1b[0;38;2;143;97;114mBuild · claude-sonnet', W + 22) + '\x1b[0m'
+  const body = []
+  for (const [who, t] of oc.msgs) {
+    body.push(who === 'user' ? '\x1b[38;2;211;146;167m▌ \x1b[38;2;241;209;217m' : '\x1b[38;2;156;196;168m▌ \x1b[38;2;217;182;193m')
+    const words = t.split(' '); let line = ''
+    for (const w of words) { if ((line + w).length > W - 4) { body[body.length - 1] += line; body.push('  '); line = '' } line += w + ' ' }
+    body[body.length - 1] += line + '\x1b[0m'; body.push('')
+  }
+  const top = 3, room = H - 7
+  body.slice(-room).forEach((l, i) => (o += at(top + i, 1) + l))
+  const bx = H - 4
+  o += '\x1b[38;2;114;49;74m' + at(bx, 1) + '┌' + '─'.repeat(W - 2) + '┐' + at(bx + 1, 1) + '│' + at(bx + 1, W) + '│' + at(bx + 2, 1) + '└' + '─'.repeat(W - 2) + '┘'
+  o += at(H, 1) + '\x1b[38;2;143;97;114m' + fit(' tab agents  ctrl+p commands  ctrl+x leader  esc interrupt', W) + '\x1b[0m'
+  o += at(bx + 1, 3) + '\x1b[38;2;241;209;217m> ' + oc.input.slice(-(W - 7)) + '\x1b[?25h'
+  oc.out(o)
+}
+function ocInput(d) {
+  if (d.startsWith('\x1b[<')) return
+  for (const ch of d) {
+    if (ch === '\r') { if (oc.input.trim()) { oc.msgs.push(['user', oc.input]); const q = oc.input; oc.input = ''; setTimeout(() => { oc.msgs.push(['assistant', `(mock) I would look into "${q}" across the repos in .devlogs and edit files there.`]); ocDraw() }, 400) } }
+    else if (ch === '\x7f') oc.input = oc.input.slice(0, -1)
+    else if (ch >= ' ') oc.input += ch
+  }
+  ocDraw()
+}
+
 // ---------------- agent (opencode v1 shapes)
 const sess = [{ id: 'ses_3', directory: ROOT + '\\notes-cli', title: 'add a --reverse flag', time: { created: Date.now() - 4e6, updated: Date.now() - 1e5 } }]
 const now = Date.now()
@@ -230,6 +263,10 @@ server.on('upgrade', (req, sock, head) => {
         else if (m.t === 'buffers') return ws.send(JSON.stringify({ t: 'buffers', items: [{ path: ed.path, name: path.basename(ed.path), modified: ed.modified, current: true }, { path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', modified: false, current: false }] }))
         setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify(frame(client))), Number(process.env.LAG || 60))
       })
+    } else if (u.pathname === '/ws/pty' && u.searchParams.get('kind') === 'opencode') {
+      oc.clients.add(ws); ws.send(Buffer.from(oc.log, 'utf8'), { binary: true })
+      ws.on('message', (d) => { const m = JSON.parse(d); if (m.r) { [oc.cols, oc.rows] = m.r; ocDraw() } if (m.i) ocInput(m.i) })
+      ws.on('close', () => oc.clients.delete(ws))
     } else if (u.pathname === '/ws/pty') {
       const s = shell(u.searchParams.get('id') || '1')
       s.clients.add(ws); ws.send(Buffer.from(s.log, 'utf8'), { binary: true })

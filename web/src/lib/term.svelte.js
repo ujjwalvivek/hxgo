@@ -18,7 +18,9 @@ const unesc = (s) => s.replace(/\\(\\|x([0-9a-fA-F]{2}))/g, (_, a, h) => (h ? St
 
 class Term {
   shells = $state.raw([])
-  id = $state(localStorage.getItem('hx.shell') || '1')
+  id = $state('1')
+  kind = 'pwsh'             // 'pwsh' | 'opencode' (the agent tab: one fixed pty running the opencode TUI)
+  fontSize = $state(11)
   blocks = $state.raw([])
   tick = $state(0)          // bumps after xterm parsed output (drives re-render)
   raw = $state(false)       // show the xterm screen instead of blocks
@@ -29,6 +31,13 @@ class Term {
   term = null; fit = null; sock = null; el = null
   pendingCmd = null
   started = false
+
+  constructor({ kind = 'pwsh', id = null, fontSize = 11 } = {}) {
+    this.kind = kind
+    this.fsKey = `hx.fs.${kind}`
+    this.fontSize = Number(localStorage.getItem(this.fsKey)) || fontSize
+    this.id = id || localStorage.getItem('hx.shell') || '1'
+  }
 
   sink = {
     text: (s) => {
@@ -54,7 +63,7 @@ class Term {
   }
 
   create() {
-    const t = new Terminal({ fontSize: 11, lineHeight: 1.15, fontFamily: "'hx mono', monospace", theme: THEME, scrollback: 5000,
+    const t = new Terminal({ fontSize: this.fontSize, lineHeight: 1.15, fontFamily: "'hx mono', monospace", theme: THEME, scrollback: 5000,
       allowProposedApi: true, cursorStyle: 'bar', cursorBlink: false, convertEol: false, drawBoldTextInBrightColors: false })
     const fit = new FitAddon()
     t.loadAddon(fit)
@@ -125,6 +134,12 @@ class Term {
     return [s.slice(0, b.cursorX), s.slice(b.cursorX).replace(/\s+$/, '')]
   }
 
+  zoom(d) {
+    this.fontSize = Math.max(8, Math.min(14, this.fontSize + d))
+    localStorage.setItem(this.fsKey, String(this.fontSize))
+    if (this.term) { this.term.options.fontSize = this.fontSize; this.refit() }
+  }
+
   refit() {
     if (!this.fit || !this.el || !this.el.clientWidth) return
     try { this.fit.fit() } catch {}
@@ -133,25 +148,27 @@ class Term {
   start(project) {
     if (this.started) return
     this.started = true
-    this.loadShells()
+    if (this.kind === 'pwsh') this.loadShells()
     this.connect(project)
   }
+  restart() { this.kill() }
   connect(project = app.project) {
     this.sock?.close()
     const id = this.id
-    this.sock = rsock(() => `/ws/pty?id=${encodeURIComponent(id)}${project ? `&project=${encodeURIComponent(project)}` : ''}`, {
+    const kind = this.kind === 'pwsh' ? '' : `&kind=${this.kind}`
+    this.sock = rsock(() => `/ws/pty?id=${encodeURIComponent(id)}${kind}${project && this.kind === 'pwsh' ? `&project=${encodeURIComponent(project)}` : ''}`, {
       binary: true,
       onstate: (s) => (this.conn = s),
       onopen: () => {
         // the server replays recent output on attach: start from a clean screen
         this.term.reset(); this.blocks = []; this.pendingCmd = null
         this.sock.send({ r: [this.term.cols, this.term.rows] })
-        this.loadShells()
+        if (this.kind === 'pwsh') this.loadShells()
       },
       onmessage: (d) => this.term.write(typeof d === 'string' ? d : new Uint8Array(d)),
     })
   }
-  async loadShells() { try { const r = await api('/api/shells'); this.shells = Array.isArray(r) ? r : r.shells || [] } catch {} }
+  async loadShells() { try { const r = await api('/api/shells'); this.shells = (Array.isArray(r) ? r : r.shells || []).filter((s) => (s.kind || 'pwsh') === 'pwsh' && s.id !== 'agent') } catch {} }
   switchTo(id) { this.id = String(id); localStorage.setItem('hx.shell', this.id); this.connect() }
   newShell() {
     const n = Math.max(0, ...this.shells.map((s) => Number(s.id) || 0), Number(this.id) || 0) + 1
@@ -159,6 +176,7 @@ class Term {
   }
   async kill() {
     try { await api('/api/shells/kill', { id: this.id }) } catch (e) { app.say(e.message, 'error') }
+    if (this.kind !== 'pwsh') return this.connect()
     await this.loadShells()
     const other = this.shells.find((s) => s.id !== this.id && s.alive !== false)
     this.switchTo(other ? other.id : '1')
@@ -202,3 +220,5 @@ export function refs(line) {
 }
 
 export const term = new Term()
+// the Agent tab: the real opencode TUI in its own persistent pty, started in the projects root
+export const agentTerm = new Term({ kind: 'opencode', id: 'agent', fontSize: 10 })

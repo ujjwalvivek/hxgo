@@ -1,11 +1,10 @@
 <script>
-  // Start screen: shown until the first editor frame arrives, then fades out.
+  // Start screen over the editor area: stays until something is written or a file is opened.
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
-  let gone = $state(false), minDone = $state(false)
-  setTimeout(() => (minDone = true), 450)
-  const ready = $derived(!!editor.view && minDone)
-  $effect(() => { if (ready) setTimeout(() => (gone = true), 260) })
+  let gone = $state(false)
+  const ready = $derived.by(() => { const v = editor.view; return !!v && (!!v.doc?.path || v.mode === 'insert' || (v.lines || []).some((l) => l.text)) })
+  $effect(() => { if (ready) setTimeout(() => (gone = true), 200) })
   const failed = $derived(editor.conn === 'closed' || !!app.issue)
 </script>
 
@@ -22,14 +21,14 @@
 {/if}
 
 <style>
-  .splash { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-    background: var(--hx-bg); transition: opacity .25s ease-out; }
+  .splash { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: var(--hx-bg); transition: opacity .18s ease-out; }
   .splash.out { opacity: 0; pointer-events: none; }
   .icon { width: 64px; height: 64px; }
   .tag { font-size: 10px; color: var(--hx-muted); letter-spacing: .04em; margin-top: -4px; }
   .st { height: 20px; margin-top: 10px; font-size: 11px; color: var(--hx-muted); display: flex; align-items: center; }
   .st.bad { color: var(--hx-warn); }
-  .st button { color: var(--hx-accent); text-decoration: underline; margin-left: 4px; }
+  .st button { pointer-events: auto; color: var(--hx-accent); text-decoration: underline; margin-left: 4px; }
   .bar { display: block; width: 96px; height: 2px; background: var(--hx-surface); overflow: hidden; position: relative; }
   .bar span { position: absolute; top: 0; left: 0; width: 32px; height: 2px; background: var(--hx-accent); animation: slide 1s ease-in-out infinite alternate; }
   @keyframes slide { to { transform: translateX(64px) } }

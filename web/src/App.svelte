@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { editor } from './lib/editor.svelte.js'
   import { app } from './lib/app.svelte.js'
-  import { term } from './lib/term.svelte.js'
+  import { term, agentTerm } from './lib/term.svelte.js'
   import { attach, focusKeyboard, blurKeyboard, setSink, getSink, keyboardFocused } from './lib/keyboard.js'
   import TopBar from './components/TopBar.svelte'
   import Code from './components/Code.svelte'
@@ -45,6 +45,7 @@
     menu = false
     app.open(s)
     if (s === 'term') focusKeyboard(term.sink)
+    else if (s === 'agent') focusKeyboard(agentTerm.sink)
     else blurKeyboard()
   }
 
@@ -55,7 +56,8 @@
     if (s !== lastSheet) {
       if (!s && lastSheet) { if (m === 'insert') setSink(editorSink); else blurKeyboard() }
       if (s === 'term') setSink(term.sink)
-      else if (s) { if (getSink() === term.sink || m !== 'insert') blurKeyboard() }
+      else if (s === 'agent') setSink(agentTerm.sink)
+      else if (s) { if (getSink() === term.sink || getSink() === agentTerm.sink || m !== 'insert') blurKeyboard() }
       lastSheet = s
     }
     if (!s && m === 'normal' && getSink() === editorSink && keyboardFocused()) blurKeyboard()
@@ -67,13 +69,12 @@
   $effect(() => { const t = app.toast; if (!t) return; toastShown = t; const id = setTimeout(() => toastShown === t && (toastShown = null), 3500); return () => clearTimeout(id) })
 </script>
 
-<Splash />
 <div class="app" style="height:{vh}px;transform:translateY({vtop}px)">
   <textarea bind:this={ta} class="kb" data-testid="input"></textarea>
   <TopBar />
   <div class="main">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="ed" onclick={codeTap}><Code /></div>
+    <div class="ed" onclick={codeTap}><Code /><Splash /></div>
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->
@@ -87,7 +88,7 @@
 
     {#if app.sheet === 'files'}<Panel />{/if}
     <Terminal shown={app.sheet === 'term'} />
-    {#if app.sheet === 'agent'}<Agent />{/if}
+    <Agent shown={app.sheet === 'agent'} />
     {#if toastShown}<button class="toast {toastShown.level}" onclick={() => (toastShown = null)}>{toastShown.text}</button>{/if}
   </div>
 </div>
@@ -97,7 +98,7 @@
     padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .kb { position: fixed; top: 0; left: 0; width: 2px; height: 2px; font-size: 16px; opacity: 0; border: 0; padding: 0; margin: 0; resize: none; caret-color: transparent; color: transparent; background: transparent; z-index: -1; }
   .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-  .ed { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: pointer; }
+  .ed { flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: pointer; position: relative; }
   .toast { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 20; padding: 8px 10px; text-align: left; background: var(--hx-panel); border: 1px solid var(--hx-accent);
     overflow-wrap: anywhere; white-space: pre-wrap; max-height: 40%; overflow: hidden; }
   .toast.error { border-color: var(--hx-err); color: var(--hx-err); } .toast.warn { border-color: var(--hx-warn); }
