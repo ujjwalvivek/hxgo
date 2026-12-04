@@ -53,6 +53,8 @@
     ...COMMANDS.map(([label, key], i) => ({ kind: 'command', label, key, cmd: i }))])
 
   let t = 0, gen = 0
+  let foundFor = ''     // the query `found` answers
+  let goWanted = false  // Enter pressed before the results for what was typed came back
   $effect(() => {
     const q = sw.q.trim(), ex = extras
     clearTimeout(t); sel = 0
@@ -61,8 +63,8 @@
     t = setTimeout(async () => {
       busy = true
       try { const r = await api('/api/switch', { q, limit: 40, extra: ex }); if (g === gen) found = exactFirst(r.items || [], q) }
-      catch { if (g === gen) found = ex.filter((x) => x.label.toLowerCase().includes(q.toLowerCase())) }
-      finally { if (g === gen) busy = false }
+      catch { if (g === gen) found = exactFirst(ex.filter((x) => x.label.toLowerCase().includes(q.toLowerCase())), q) }
+      finally { if (g === gen) { busy = false; foundFor = q; if (goWanted) { goWanted = false; pick(found?.[0]) } } }
     }, 90)
   })
 
@@ -85,7 +87,8 @@
     else if (it.kind === 'repo') { app.pick(it.project); app.gitRepo = it.project; ui.expanded = [...new Set([...(ui.expanded || []), it.project])]; app.tab = 'files'; onSheet('files') }
     else if (it.kind === 'command') COMMANDS[it.cmd]?.[2]()
   }
-  sw.go = () => pick(list[sel])
+  // Enter right after typing runs the top result for what was typed, not the list still on screen
+  sw.go = () => { if (sw.q.trim() && foundFor !== sw.q.trim()) { goWanted = true; return } pick(list[sel]) }
   sw.close = () => onClose()
 
   const ICON = { buffer: 'doc', file: 'file', repo: 'repo', command: 'right' }
