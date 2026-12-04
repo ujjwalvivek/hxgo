@@ -40,7 +40,8 @@ test('space opens the quick switcher; typing filters and Enter opens', async ({ 
   await app.key('space').tap()
   await expect(app.switcher.panel).toBeVisible()
   await page.keyboard.type('lib.rs')
-  await expect(app.switcher.item('file').first()).toContainText('lib.rs')
+  // lib.rs may already be open from an earlier test: then it is listed as a buffer, not a file
+  await expect(app.switcher.item().filter({ hasText: 'lib.rs' }).first()).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(app.switcher.panel).toBeHidden()
   await expect(app.docName).toHaveText(/(^|\/)lib\.rs$/)

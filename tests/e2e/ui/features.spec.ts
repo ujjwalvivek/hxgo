@@ -75,8 +75,12 @@ test('LSP indicator shows a state and opens its detail', async ({ app, ed }) => 
 
 test('file tree: files and folders at one depth start at the same x', async ({ page, app }) => {
   await app.key('files').tap()
-  if (!(await app.files.item('alpha/src').isVisible())) await app.files.item('alpha').tap()
-  await expect(app.files.item('alpha/Cargo.toml')).toBeVisible()
+  // the tree loads and may auto-expand alpha: only tap it open once it is there and still closed
+  await expect(app.files.item('alpha')).toBeVisible()
+  await expect(async () => {
+    if (!(await app.files.item('alpha/Cargo.toml').isVisible())) await app.files.item('alpha').tap()
+    await expect(app.files.item('alpha/Cargo.toml')).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 8000 })
   const textLeft = (path: string, name: string) => page.locator(`[data-testid="tree-item"][data-path="${path}"]`).evaluate((el, name) => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     for (let n = w.nextNode(); n; n = w.nextNode()) {
