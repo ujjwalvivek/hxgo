@@ -6,3 +6,4 @@ server/runtime/sources/
 *.log
 spike/target/
 server/runtime/queries/
+server/runtime/hxgo-profile.ps1
