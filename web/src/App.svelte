@@ -20,6 +20,7 @@
   import Elsewhere from './components/Elsewhere.svelte'
   import Complete from './components/Complete.svelte'
   import Hover from './components/Hover.svelte'
+  import FindBar from './components/FindBar.svelte'
 
   ui.boot()
 
@@ -99,8 +100,10 @@
     <Status bind:prompt />
     {#if prompt}
       <!-- the prompt input owns the keyboard -->
+    {:else if menu === 'find'}
+      <FindBar onClose={() => (menu = false)} />
     {:else if menu === 'switch'}
-      <Switcher onClose={closeMenu} onInsert={enterInsert} onGrid={() => { blurKeyboard(); menu = 'grid' }} onSheet={openSheet} />
+      <Switcher onClose={closeMenu} onInsert={enterInsert} onGrid={() => { blurKeyboard(); menu = 'grid' }} onFind={() => (menu = 'find')} onSheet={openSheet} />
     {:else if menu}
       <Menu onClose={closeMenu} onInsert={enterInsert} />
     {:else if mode === 'insert'}

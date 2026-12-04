@@ -97,6 +97,7 @@ class Editor {
   tap(line, col) { this.send({ t: 'tap', line, col }) }
   scroll(top) { this.send({ t: 'scroll', top: Math.max(0, top) }) }
   search(pattern, backwards = false) { this.send({ t: 'search', pattern, backwards }) }
+  replace(pattern, w, all) { this.push({ t: 'replace', pattern, with: w, all: !!all }) }
   command(line) { this.send({ t: 'command', line }) }
   /** swipe: next (+1) or previous (-1) open buffer, wrapping */
   async cycleBuffer(dir) {

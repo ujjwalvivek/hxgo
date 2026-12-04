@@ -18,13 +18,13 @@
   import { ui } from '../lib/ui.svelte.js'
   import { keep, focusKeyboard } from '../lib/keyboard.js'
   import Icon from './Icon.svelte'
-  let { onClose, onInsert, onGrid, onSheet } = $props()
+  let { onClose, onInsert, onGrid, onSheet, onFind } = $props()
 
   const run = (name) => () => editor.cmd(name)
   const ins = (name) => () => onInsert(name)
   // [label, key, action]: everything the pad doesn't have, plus the sheets
   const COMMANDS = [
-    ['save', ':w', () => editor.command('w')], ['files', '1', () => onSheet('files')], ['git', '', () => { app.tab = 'git'; onSheet('files') }],
+    ['save', ':w', () => editor.command('w')], ['find and replace', '/', () => onFind()], ['files', '1', () => onSheet('files')], ['git', '', () => { app.tab = 'git'; onSheet('files') }],
     ['terminal', '2', () => onSheet('term')], ['agent', '3', () => onSheet('agent')], ['key grid', 'spc g', () => onGrid()],
     ['append', 'a', ins('append_mode')], ['insert at line end', 'A', ins('insert_at_line_end')], ['insert at line start', 'I', ins('insert_at_line_start')],
     ['open line below', 'o', ins('open_below')], ['open line above', 'O', ins('open_above')], ['paste before', 'P', run('paste_before')],

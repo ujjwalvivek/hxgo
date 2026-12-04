@@ -63,7 +63,7 @@ function frame(client) {
   const sels = ed.sel ? [{ l: ed.sel.l, from: ed.sel.from, to: ed.sel.to }] : []
   return { t: 'frame', ack: ed.acks[client] || 0, doc: { id: 1, rev: ed.rev, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, lang: 'rust', lines: ed.lines.length },
     mode: ed.mode, top: ed.top, lines, sels, cursors: [{ l: ed.cur.l, c: ed.cur.c, primary: true }],
-    status: { pos: `${ed.cur.l + 1}:${ed.cur.c + 1}`, sel: ed.sel ? (ed.sel.whole ? 'line' : lvl[ed.level] || '') : '', sels: 1, msg: ed.msg, diags: { e: 0, w: 1 }, lsp: ed.path.endsWith('.rs') ? { name: 'rust-analyzer', state: 'ready', detail: '', progress: '' } : { name: 'taplo', state: 'none', detail: 'cargo install taplo-cli --features lsp' } },
+    status: { pos: `${ed.cur.l + 1}:${ed.cur.c + 1}`, sel: ed.sel ? (ed.sel.whole ? 'line' : lvl[ed.level] || '') : '', sels: 1, msg: ed.msg, diags: { e: 0, w: 1 }, search: ed.search ? (() => { const all = mm(); const i = all.findIndex(([l, c]) => l === ed.cur.l && c === ed.cur.c); return { pattern: ed.raw, index: i + 1, total: all.length } })() : null, lsp: ed.path.endsWith('.rs') ? { name: 'rust-analyzer', state: 'ready', detail: '', progress: '' } : { name: 'taplo', state: 'none', detail: 'cargo install taplo-cli --features lsp' } },
     diags: [{ l: 4, from: 8, to: 12, sev: 'warning', msg: '`path` could be a &str const' }] }
 }
 const clamp = () => { ed.cur.l = Math.max(0, Math.min(ed.lines.length - 1, ed.cur.l)); ed.cur.c = Math.max(0, Math.min(ed.lines[ed.cur.l].length, ed.cur.c)); if (ed.cur.l < ed.top) ed.top = ed.cur.l; if (ed.cur.l >= ed.top + ed.rows) ed.top = ed.cur.l - ed.rows + 1 }
@@ -123,6 +123,7 @@ const OUT = {
   cls: [0, '\x1b[2J\x1b[H'],
 }
 let uiState = {}
+const mm = () => { const out = []; if (!ed.search) return out; ed.lines.forEach((t, l) => { let i = -1; while ((i = t.indexOf(ed.search, i + 1)) >= 0) out.push([l, i]) }); return out }
 const holder = { id: null, by: '', since: 0, socks: new Set() }
 const shells = new Map()
 function shell(id) {
@@ -274,6 +275,8 @@ server.on('upgrade', (req, sock, head) => {
         const m = JSON.parse(d)
         if (m.t === 'hello') { client = m.client || 'anon'; ed.rows = m.rows || 30 }
         else if (m.t === 'resize') ed.rows = m.rows
+        else if (m.t === 'search') { ed.raw = m.pattern; ed.search = m.pattern.replace(/\\(.)/g, '$1'); const all = mm(); if (all.length) { const after = all.findIndex(([l, c]) => l > ed.cur.l || (l === ed.cur.l && c > ed.cur.c)); let i = m.backwards ? (after < 0 ? all.length : after) - 2 : after; i = (i + all.length) % all.length; if (after < 0 && !m.backwards) i = 0; ed.cur = { l: all[i][0], c: all[i][1] }; ed.sel = { l: all[i][0], from: all[i][1], to: all[i][1] + m.pattern.length } } }
+        else if (m.t === 'replace') { if (m.seq && m.seq <= (ed.acks[client] || 0)) return; if (m.seq) ed.acks[client] = m.seq; let n = 0; if (m.all) ed.lines = ed.lines.map((t) => t.split(m.pattern).map((x, i, a) => (i < a.length - 1 ? (n++, x + m.with) : x)).join('')); else { const t = ed.lines[ed.cur.l]; const at = t.indexOf(m.pattern, ed.cur.c); if (at >= 0) { ed.lines[ed.cur.l] = t.slice(0, at) + m.with + t.slice(at + m.pattern.length); n = 1 } } ed.modified = ed.modified || n > 0; ws.send(JSON.stringify({ t: 'msg', level: 'info', text: `replaced ${n}` })) }
         else if (m.t === 'cmd' && m.name === 'hover') return ws.send(JSON.stringify({ t: 'hover', text: '```rust\nlet path: &str\n```\nA string slice. The file the notes are read from.' }))
         else if (m.t === 'cmd') cmd(m.name)
         else if (m.t === 'input' || m.t === 'key') {
