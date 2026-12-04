@@ -63,13 +63,13 @@
   .agent { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--hx-night); color: var(--hx-fg);
     transform: translateY(100%); visibility: hidden; transition: transform .18s ease-out, visibility 0s .18s; font-size: 11px; }
   .agent.shown { transform: none; visibility: visible; transition: transform .18s ease-out; }
-  .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--m); }
+  .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--hx-accent); }
   .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; }
   .ttl :global(.acc) { color: var(--hx-accent); }
   .ttl .dim { font-weight: 400; } .sz { font-size: 10px; color: var(--hx-dim); font-weight: 400; }
   .warn { color: var(--hx-warn); font-weight: 400; }
   .hb { display: flex; align-items: center; gap: 4px; padding: 0 9px; color: var(--hx-muted); border-left: 1px solid var(--hx-border); flex-shrink: 0; }
-  .back { color: var(--ink); background: var(--m); font-weight: 600; font-size: 12px; border-left: 0; }
+  .back { color: var(--ink); background: var(--hx-accent); font-weight: 600; font-size: 12px; border-left: 0; }
   .body { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
   .xt { position: absolute; inset: 2px 3px; overflow: hidden; cursor: pointer; }
   .keys { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }

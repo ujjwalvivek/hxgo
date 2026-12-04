@@ -15,7 +15,7 @@
 </div>
 
 <style>
-  .row { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; background: var(--hx-night); border-top: 1px solid var(--m); }
+  .row { flex-shrink: 0; display: flex; gap: var(--gap); padding: 3px; background: var(--hx-night); border-top: 1px solid var(--hx-accent); }
   .esc { flex-shrink: 0; height: var(--key-h); min-width: 48px; font-size: 13px; font-weight: 600; }
   .scroll { display: flex; gap: var(--gap); overflow-x: auto; min-width: 0; }
   .k { flex-shrink: 0; height: var(--key-h); min-width: 34px; padding: 0 5px; font-size: 14px; display: grid; place-items: center; }

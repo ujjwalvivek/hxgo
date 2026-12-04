@@ -25,11 +25,11 @@
 
 <style>
   /* a mode-coloured edge on the left, the path in two weights, the branch as plain text on the right */
-  .top { flex-shrink: 0; height: 24px; display: flex; align-items: center; gap: 6px; border-left: 3px solid var(--m); border-bottom: 1px solid var(--hx-border); background: var(--hx-bg); font-size: 12px; }
+  .top { flex-shrink: 0; height: 24px; display: flex; align-items: center; gap: 6px; border-left: 3px solid var(--hx-accent); border-bottom: 1px solid var(--hx-border); background: var(--hx-bg); font-size: 12px; }
   .path { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 5px; padding-left: 5px; text-align: left; }
   .p { color: var(--hx-muted); } .sep { color: var(--hx-dim); }
   .b { font-weight: 600; color: var(--hx-fg); }
-  .mod { color: var(--m); font-weight: 600; margin-left: 4px; flex-shrink: 0; }
+  .mod { color: var(--hx-accent); font-weight: 600; margin-left: 4px; flex-shrink: 0; }
   .br { height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 6px; white-space: nowrap; font-size: 11px; color: var(--hx-fg); border-left: 1px solid var(--hx-border); }
   .br :global(.ico) { color: var(--hx-accent); }
   .c { color: var(--hx-warn); } .ab { display: inline-flex; align-items: center; color: var(--hx-muted); }

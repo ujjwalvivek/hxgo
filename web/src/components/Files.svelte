@@ -163,7 +163,7 @@
   .lbl { flex: 1; display: flex; align-items: center; text-align: left; min-height: var(--row-h); }
   .proj { font-weight: 600; } .proj.on .lbl { color: var(--hx-accent); }
   .file { border-left: 2px solid transparent; }
-  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; border-left-color: var(--m); }
+  .file.on { background-color: var(--hx-panel); color: var(--hx-fg); font-weight: 600; border-left-color: var(--hx-accent); }
   .file:active, .lbl:active { background-color: var(--hx-plum); }
   .file .ell { flex: 1; }
   .g { width: 16px; text-align: center; flex-shrink: 0; align-self: center; font-size: 10px; }

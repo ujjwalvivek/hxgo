@@ -49,7 +49,7 @@
 {/if}
 
 <style>
-  /* Helix statusline: mode block in the mode colour, message, then hairline-split segments */
+  /* Helix statusline. The mode block is the only place the mode colour appears. */
   .status { flex-shrink: 0; height: 20px; display: flex; align-items: center; font-size: 11px; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
   .mode { height: 20px; line-height: 20px; padding: 0 8px; font-weight: 700; letter-spacing: .08em; background: var(--m); color: var(--ink); }
   .msg { flex: 1; padding: 0 7px; color: var(--hx-muted); display: flex; align-items: center; gap: 4px; } .msg.warn { color: var(--hx-warn); } .msg.error { color: var(--hx-err); }
@@ -58,8 +58,8 @@
   .pend { color: var(--hx-warn); }
   .e { color: var(--hx-err); } .w { color: var(--hx-warn); }
   .off { height: 20px; display: flex; align-items: center; gap: 4px; padding: 0 7px; color: var(--ink); background: var(--hx-warn); font-weight: 600; white-space: nowrap; }
-  .prompt { flex-shrink: 0; display: flex; align-items: center; height: 30px; background: var(--hx-night); border-top: 1px solid var(--m); }
-  .pfx { width: 26px; align-self: stretch; display: grid; place-items: center; background: var(--m); color: var(--ink); font-weight: 700; font-size: 14px; margin-right: 6px; }
+  .prompt { flex-shrink: 0; display: flex; align-items: center; height: 30px; background: var(--hx-night); border-top: 1px solid var(--hx-accent); }
+  .pfx { width: 26px; align-self: stretch; display: grid; place-items: center; background: var(--hx-accent); color: var(--ink); font-weight: 700; font-size: 14px; margin-right: 6px; }
   .prompt input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; outline: none; padding: 0; }
   .x { width: 34px; height: 30px; color: var(--hx-muted); display: grid; place-items: center; }
   .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 2px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }

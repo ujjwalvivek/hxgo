@@ -105,7 +105,7 @@
   .rsel :global(.chev) { width: 12px; height: 12px; color: var(--hx-dim); }
   .repos { display: flex; flex-direction: column; overflow-y: auto; border: 1px solid var(--hx-border); border-top: 0; background: var(--hx-night); }
   .ri { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; text-align: left; border-bottom: 1px solid var(--hx-surface); border-left: 2px solid transparent; }
-  .ri .ell { flex: 1; } .ri.on { border-left-color: var(--m); background: var(--hx-panel); font-weight: 600; }
+  .ri .ell { flex: 1; } .ri.on { border-left-color: var(--hx-accent); background: var(--hx-panel); font-weight: 600; }
   .sm { font-size: 10px; display: inline-flex; align-items: center; gap: 2px; } .br { color: var(--hx-muted); } .chg-n { font-size: 10px; color: var(--hx-warn); }
   .note { color: var(--hx-muted); padding: 8px 2px; } .err { color: var(--hx-err); }
   .head { display: flex; align-items: center; gap: 6px; flex-shrink: 0; height: 30px; }

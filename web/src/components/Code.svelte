@@ -130,14 +130,14 @@
   .bar.add { background: var(--hx-add); } .bar.mod { background: var(--hx-accent); } .bar.del { border-top: 3px solid var(--hx-err); }
   .dg { width: 10px; display: grid; place-items: center; } .dm { display: block; width: 5px; height: 5px; background: currentColor; } .dg.warning { color: var(--hx-warn); } .dg.error { color: var(--hx-err); } .dg.error .dm { width: 6px; height: 6px; } .dg.info, .dg.hint { color: var(--hx-muted); }
   .num { flex: 1; text-align: right; padding-right: 6px; }
-  .cl .num { color: var(--m); font-weight: 600; }
+  .cl .num { color: var(--hx-accent); font-weight: 600; }
   .txt { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; tab-size: 4; padding-right: 4px; }
   .sel { background: var(--hx-plum); }
-  .cur { background: var(--m); color: var(--hx-bg) !important; }
+  .cur { background: var(--hx-accent); color: var(--hx-bg) !important; }
   .cur:not(.pri) { background: var(--hx-rose); }
   .ins .cur { background: transparent; color: inherit !important; position: relative; }
   .ins .cur.sel { background: var(--hx-plum); }
-  .ins .cur::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--m); }
+  .ins .cur::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--hx-accent); }
   .eol { display: inline-block; width: 1ch; height: 18px; vertical-align: top; }
   .diag b { font-weight: 600; text-transform: uppercase; font-size: 9px; letter-spacing: .06em; }
   .diag { border-left: 2px solid currentColor; margin-top: 1px; margin-bottom: 2px; padding: 0 4px 0 6px; font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
