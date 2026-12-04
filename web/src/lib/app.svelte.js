@@ -7,7 +7,7 @@ class App {
   tab = $state('files')         // files panel tab: 'files' | 'git'
   root = $state('')
   projects = $state.raw([])
-  picked = $state(localStorage.getItem('hx.project') || '') // project chosen in Files when no doc is open
+  picked = $state('') // project chosen in Files when no doc is open
   git = $state({})              // project -> /api/git reply (or {error})
   toast = $state(null)
   issue = $state('')            // why the server can't be used, shown when offline
@@ -46,7 +46,7 @@ class App {
     catch { this.repos = this.projects.filter((p) => p.git).map((p) => ({ name: p.name, branch: null, changes: null })) }
   }
 
-  pick(name) { this.picked = name; localStorage.setItem('hx.project', name) }
+  pick(name) { this.picked = name }
 
   projectDir(name = this.project) {
     if (!this.root || !name) return ''

@@ -3,6 +3,7 @@
   import { editor } from './lib/editor.svelte.js'
   import { app } from './lib/app.svelte.js'
   import { term, agentTerm } from './lib/term.svelte.js'
+  import { ui } from './lib/ui.svelte.js'
   import { attach, focusKeyboard, blurKeyboard, setSink, getSink, keyboardFocused } from './lib/keyboard.js'
   import TopBar from './components/TopBar.svelte'
   import Code from './components/Code.svelte'
@@ -15,13 +16,15 @@
   import Agent from './components/Agent.svelte'
   import Splash from './components/Splash.svelte'
 
+  ui.boot()
+
   // ---- the app is exactly the visual viewport, so the iOS keyboard never covers it
   let vh = $state(innerHeight), vtop = $state(0)
   onMount(() => {
     const vv = window.visualViewport
     const f = () => { vh = Math.round(vv ? vv.height : innerHeight); vtop = Math.round(vv ? vv.offsetTop : 0); if (scrollY) scrollTo(0, 0) }
     vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f); f()
-    editor.start(); app.start()
+    ui.start(); editor.start(); app.start()
   })
 
   let ta = $state()

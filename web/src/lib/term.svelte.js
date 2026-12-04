@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { api, rsock } from './api.js'
 import { app } from './app.svelte.js'
+import { ui } from './ui.svelte.js'
 
 const THEME = {
   background: '#1D0912', foreground: '#F1D1D9', cursor: '#D392A7', cursorAccent: '#1D0912', selectionBackground: '#72314A',
@@ -34,9 +35,8 @@ class Term {
 
   constructor({ kind = 'pwsh', id = null, fontSize = 11 } = {}) {
     this.kind = kind
-    this.fsKey = `hx.fs.${kind}`
-    this.fontSize = Number(localStorage.getItem(this.fsKey)) || fontSize
-    this.id = id || localStorage.getItem('hx.shell') || '1'
+    this.fontSize = fontSize
+    this.id = id || '1'
   }
 
   sink = {
@@ -134,10 +134,10 @@ class Term {
     return [s.slice(0, b.cursorX), s.slice(b.cursorX).replace(/\s+$/, '')]
   }
 
-  zoom(d) {
-    this.fontSize = Math.max(8, Math.min(14, this.fontSize + d))
-    localStorage.setItem(this.fsKey, String(this.fontSize))
-    if (this.term) { this.term.options.fontSize = this.fontSize; this.refit() }
+  zoom(d) { this.setFont(this.fontSize + d) }
+  setFont(n) {
+    this.fontSize = Math.max(8, Math.min(14, Number(n) || this.fontSize))
+    if (this.term && this.term.options.fontSize !== this.fontSize) { this.term.options.fontSize = this.fontSize; this.refit() }
   }
 
   refit() {
@@ -169,7 +169,7 @@ class Term {
     })
   }
   async loadShells() { try { const r = await api('/api/shells'); this.shells = (Array.isArray(r) ? r : r.shells || []).filter((s) => (s.kind || 'pwsh') === 'pwsh' && s.id !== 'agent') } catch {} }
-  switchTo(id) { this.id = String(id); localStorage.setItem('hx.shell', this.id); this.connect() }
+  switchTo(id) { this.id = String(id); this.connect() }
   newShell() {
     const n = Math.max(0, ...this.shells.map((s) => Number(s.id) || 0), Number(this.id) || 0) + 1
     this.switchTo(n)
@@ -182,9 +182,8 @@ class Term {
     this.switchTo(other ? other.id : '1')
   }
 
-  histKey() { return 'hx.hist.' + (app.project || '_') }
-  history() { try { return JSON.parse(localStorage.getItem(this.histKey()) || '[]') } catch { return [] } }
-  remember(cmd) { const h = this.history().filter((c) => c !== cmd); h.unshift(cmd); localStorage.setItem(this.histKey(), JSON.stringify(h.slice(0, 12))) }
+  history() { return ui.hist[app.project || '_'] || [] }
+  remember(cmd) { const k = app.project || '_'; const h = this.history().filter((c) => c !== cmd); h.unshift(cmd); ui.hist = { ...ui.hist, [k]: h.slice(0, 12) } }
   run(cmd) { this.send(cmd + '\r') }
 
   /** cwd from OSC 7 ("file://host/C:/x/y") -> "C:\x\y" */

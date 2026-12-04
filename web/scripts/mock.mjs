@@ -122,6 +122,7 @@ const OUT = {
   ls: [0, '\r\n    Directory: C:\\Users\\Vivi\\.devlogs\\notes-cli\r\n\r\nMode  LastWriteTime  Length Name\r\n----  -------------  ------ ----\r\nd---- 12/3/2026      src\r\n-a--- 12/3/2026  120 Cargo.toml\r\n-a--- 12/3/2026   12 README.md\r\n'],
   cls: [0, '\x1b[2J\x1b[H'],
 }
+let uiState = {}
 const shells = new Map()
 function shell(id) {
   if (shells.has(id)) return shells.get(id)
@@ -224,6 +225,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/git/stage' || p === '/api/git/unstage') { const b = await body(req); for (const f of git.files) if (b.paths.includes(f.path)) f.staged = p.endsWith('/stage'); return json(res, { ok: true }) }
   if (p === '/api/git/commit') { const b = await body(req); git.log.unshift({ hash: Math.random().toString(16).slice(2, 9), subject: b.message, when: 'now' }); git.files = git.files.filter((f) => !f.staged); git.ahead++; return json(res, { hash: git.log[0].hash }) }
   if (p.startsWith('/api/git/')) return json(res, { ok: true, output: 'Everything up-to-date' })
+  if (p === '/api/state') { if (req.method === 'GET') return json(res, uiState); const b = await body(req); if (req.method === 'PUT') uiState = b; else for (const [k, v] of Object.entries(b)) v === null ? delete uiState[k] : (uiState[k] = v); return json(res, { ok: true }) }
   if (p === '/api/shells') return json(res, [...shells.values()].map((s) => ({ id: s.id, project: 'notes-cli', title: 'pwsh · notes-cli', alive: true })))
   if (p === '/api/shells/kill') { shells.delete((await body(req)).id); return json(res, { ok: true }) }
   if (p.startsWith('/api/')) return json(res, { ok: true })

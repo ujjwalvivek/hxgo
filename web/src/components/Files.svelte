@@ -4,17 +4,19 @@
   import { editor } from '../lib/editor.svelte.js'
   import { fileIcon } from '../lib/icons.js'
   import Icon from './Icon.svelte'
+  import { ui } from '../lib/ui.svelte.js'
 
-  let q = $state('')
+  let q = $state(ui.query)
+  $effect(() => { ui.query = q })
   let found = $state.raw([])
   const trees = $derived(app.trees)
-  let open = $state(new Set(JSON.parse(localStorage.getItem('hx.open') || '[]')))
+  const open = $derived(new Set(ui.expanded || []))
   let creating = $state(null)     // dir path where a new file is being named, or '#project'
   let newName = $state('')
   const cur = $derived(editor.view?.doc?.path)
 
   // expand the current project the first time
-  $effect(() => { const p = app.project; if (p && !open.has(p) && !localStorage.getItem('hx.open')) toggle(p) })
+  $effect(() => { const p = app.project; if (p && ui.loaded && ui.expanded === null) toggle(p) })
   // refetch expanded projects on fs events
   $effect(() => { app.fsTick; for (const p of app.projects) if (open.has(p.name)) loadTree(p.name) })
 
@@ -22,8 +24,7 @@
   function toggle(path) {
     const s = new Set(open)
     s.has(path) ? s.delete(path) : s.add(path)
-    open = s
-    localStorage.setItem('hx.open', JSON.stringify([...s]))
+    ui.expanded = [...s]
     if (!path.includes('/')) { app.pick(path); if (!trees[path]) loadTree(path) }
   }
 

@@ -1,10 +1,13 @@
 <script>
-  // Start screen over the editor area: stays until something is written or a file is opened.
+  // Start screen over the editor area: stays until something is written or a file is opened,
+  // and never comes back once a session exists (ui.started lives in the PC's UI state).
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
-  let gone = $state(false)
+  import { ui } from '../lib/ui.svelte.js'
+  let gone = $state(ui.started)
   const ready = $derived.by(() => { const v = editor.view; return !!v && (!!v.doc?.path || v.mode === 'insert' || (v.lines || []).some((l) => l.text)) })
-  $effect(() => { if (ready) setTimeout(() => (gone = true), 200) })
+  $effect(() => { if (ready) { ui.started = true; setTimeout(() => (gone = true), 200) } })
+  $effect(() => { if (ui.started && !ready) gone = true })
   const failed = $derived(editor.conn === 'closed' || !!app.issue)
 </script>
 

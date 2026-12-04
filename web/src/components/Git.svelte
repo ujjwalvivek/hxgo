@@ -2,14 +2,15 @@
   import { api, qs } from '../lib/api.js'
   import { app } from '../lib/app.svelte.js'
   import Icon from './Icon.svelte'
+  import { ui } from '../lib/ui.svelte.js'
   const p = $derived(app.gitRepo || app.project)
   let pickRepo = $state(false)
   function openRepos() { pickRepo = !pickRepo; if (pickRepo) app.loadRepos() }
   const g = $derived(app.git[p])
-  let msg = $state(localStorage.getItem('hx.commitmsg') || '')
+  let msg = $state(ui.commitMsg)
   let busy = $state('')
   let diff = $state(null) // {path, text}
-  $effect(() => localStorage.setItem('hx.commitmsg', msg))
+  $effect(() => { ui.commitMsg = msg })
   $effect(() => { if (p) app.loadGit(p) })
   // agent "View diff" lands here
   $effect(() => { const d = app.gitDiff; if (d) { app.gitRepo = d.project; if (d.project === p) { app.gitDiff = null; showDiff(d.path) } } })
