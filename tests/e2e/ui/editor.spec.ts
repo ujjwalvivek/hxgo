@@ -1,6 +1,6 @@
 // Drawing frames, the pad, tapping in code, insert mode and optimistic typing, reconnects.
-import { BASE, readDisk, scratch } from '../lib/env'
-import { expect, keyboardDown, lineText, show, tapChar, test } from '../lib/ui'
+import { readDisk, scratch } from '../lib/env'
+import { expect, keyboardDown, lineText, openApp, show, tapChar, test } from '../lib/ui'
 
 const T = 'one two three\nfour five\n    six seven\n'
 
@@ -109,10 +109,8 @@ test('typing is drawn before the server answers (optimistic echo)', async ({ pag
     const server = ws.connectToServer()
     server.onMessage((m) => setTimeout(() => ws.send(m), 600))
   })
-  const { sel } = await import('../lib/sel')
-  const app = sel(page)
   await ed.open(scratch('optimistic.txt', 'abc\n'))
-  await page.goto(BASE() + '/')
+  const app = await openApp(page)
   await expect(app.docName).toHaveText(/optimistic\.txt/, { timeout: 10_000 })
   await app.key('insert_mode').tap()
   await expect(app.status.mode).toHaveText(/INS/)
@@ -129,11 +127,9 @@ test('fast typing on a slow link ends with exactly what was typed', async ({ pag
     const server = ws.connectToServer()
     server.onMessage((m) => setTimeout(() => ws.send(m), 150 + Math.random() * 200))
   })
-  const { sel } = await import('../lib/sel')
-  const app = sel(page)
   const p = scratch('slowfast.txt', '\n')
   await ed.open(p)
-  await page.goto(BASE() + '/')
+  const app = await openApp(page)
   await expect(app.docName).toHaveText(/slowfast\.txt/, { timeout: 10_000 })
   await app.key('insert_mode').tap()
   const words = 'the quick brown fox jumps'
@@ -200,15 +196,14 @@ test('a dropped socket reconnects by itself', async ({ page, ed }) => {
   let n = 0
   const conns: { close: () => Promise<void> }[] = []
   await page.routeWebSocket(/\/ws\/edit/, (ws) => { n++; ws.connectToServer(); conns.push(ws) })
-  const { sel } = await import('../lib/sel')
-  const app = sel(page)
   await ed.open(scratch('drop.txt', T))
-  await page.goto(BASE() + '/')
-  await expect(app.conn).toHaveAttribute('data-state', 'open', { timeout: 10_000 })
-  await conns[0].close()
+  const app = await openApp(page)
+  // a takeover may have opened more than one: drop the live one
+  const seen = n
+  await conns[conns.length - 1].close()
   await expect(app.conn).toHaveAttribute('data-state', 'closed', { timeout: 3000 })
   await expect(app.conn).toHaveAttribute('data-state', 'open', { timeout: 15_000 })
-  expect(n).toBeGreaterThanOrEqual(2)
+  expect(n).toBeGreaterThan(seen)
   await app.key('move_line_down').tap()
   await expect(app.status.pos).toHaveText(/^2:/)
 })

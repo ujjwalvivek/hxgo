@@ -14,15 +14,25 @@ export const test = base.extend<{ app: ReturnType<typeof sel> }>({
   app: async ({ page }, use) => {
     // UI state persists server-side: start every test from a clean slate
     await hfetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })
-    await page.goto(BASE() + '/')
-    const s = sel(page)
-    // one device at a time: if the previous test's page still holds the slot, take it over
-    if (await s.elsewhere.isVisible({ timeout: 1500 }).catch(() => false)) await s.takeOver.tap()
-    await expect(s.conn).toHaveAttribute('data-state', 'open', { timeout: 10_000 })
+    const s = await openApp(page)
     await expect(s.editor).toBeVisible()
     await use(s)
   },
 })
+
+/**
+ * Load the PWA and make sure this page holds hxgo. Every test runs in a fresh browser context (new
+ * client id) and the previous test's page keeps the slot for 30 s, so a plain goto lands on the
+ * connected-elsewhere wall: take over from it.
+ */
+export async function openApp(page: Page) {
+  await page.goto(BASE() + '/')
+  const s = sel(page)
+  // one device at a time: if the previous test's page still holds the slot, take it over
+  if (await s.elsewhere.isVisible({ timeout: 1500 }).catch(() => false)) await s.takeOver.tap()
+  await expect(s.conn).toHaveAttribute('data-state', 'open', { timeout: 10_000 })
+  return s
+}
 
 /** Open a file through the protocol and wait for the UI to show it. */
 export async function show(ed: Edit, app: ReturnType<typeof sel>, wire: string) {

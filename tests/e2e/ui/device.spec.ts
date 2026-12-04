@@ -1,7 +1,7 @@
 // Single device, phone-only gate, quick switcher, pending-edits indicator.
 import { BASE, scratch } from '../lib/env'
 import { sel } from '../lib/sel'
-import { expect, lineText, show, test } from '../lib/ui'
+import { expect, lineText, openApp, show, test } from '../lib/ui'
 
 test('a second phone gets the connected-elsewhere wall and can take over', async ({ page, app, browser }, info) => {
   const other = await browser.newContext({ ...info.project.use })
@@ -66,9 +66,8 @@ test('pending indicator shows when edits wait long for an ack, then clears', asy
     const server = ws.connectToServer()
     server.onMessage((m) => setTimeout(() => ws.send(m), delay))
   })
-  const app = sel(page)
   await ed.open(scratch('pending.txt', '\n'))
-  await page.goto(BASE() + '/')
+  const app = await openApp(page)
   await expect(app.docName).toHaveText(/pending\.txt$/, { timeout: 10_000 })
   await app.key('insert_mode').tap()
   await expect(app.status.mode).toHaveText(/INS/)
