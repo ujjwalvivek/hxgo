@@ -91,9 +91,12 @@ test('file tree: files and folders at one depth start at the same x', async ({ p
     }
     return NaN
   }, name)
-  const folder = await textLeft('alpha/src', 'src')
-  const file = await textLeft('alpha/Cargo.toml', 'Cargo.toml')
-  expect(Math.abs(folder - file), `folder text at ${folder}, file text at ${file}`).toBeLessThanOrEqual(1)
+  // measure once the panel has finished sliding in and the tree has settled
+  await expect.poll(async () => {
+    const folder = await textLeft('alpha/src', 'src')
+    const file = await textLeft('alpha/Cargo.toml', 'Cargo.toml')
+    return folder >= 0 ? Math.abs(folder - file) : Infinity
+  }, { message: 'folder and file text start at the same x' }).toBeLessThanOrEqual(1)
 })
 
 test('git panel shows pull alongside fetch and push', async ({ app, ed }) => {
