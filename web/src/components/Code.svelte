@@ -30,7 +30,7 @@
     // the end-of-line cell: cursor past the last char, or a selection covering the newline
     const ec = curs.find((c) => c.c >= len)
     const es = sels.some((s) => s.to > len)
-    if (ec || es) out.push({ a: len, s: ' ', k: 'eol', sel: es, cur: !!ec, pri: !!ec?.primary })
+    if (ec || es) out.push({ a: len, s: '', k: 'eol', sel: es, cur: !!ec, pri: !!ec?.primary })
     return out
   }
 
@@ -81,8 +81,15 @@
       const p = !r && document.caretPositionFromPoint?.(e.clientX, e.clientY)
       const node = r ? r.startContainer : p?.offsetNode
       const off = r ? r.startOffset : p?.offset ?? 0
+      let o = off
+      // caret APIs snap to the nearest gap; a tap on a char's right half means that char, not the next
+      if (node?.nodeType === 3 && o > 0) {
+        const rg = document.createRange(); rg.setStart(node, o - 1); rg.setEnd(node, o)
+        const b = rg.getBoundingClientRect()
+        if (e.clientX >= b.left && e.clientX < b.right && e.clientY >= b.top && e.clientY < b.bottom) o -= 1
+      }
       const span = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-c]')
-      if (span && row.contains(span)) col = span.classList.contains('eol') ? +span.dataset.c : +span.dataset.c + off
+      if (span && row.contains(span)) col = span.classList.contains('eol') ? +span.dataset.c : +span.dataset.c + o
       else col = (v.lines.find((l) => l.n === n)?.text.length) ?? 0
     }
     editor.tap(n, col)
@@ -128,6 +135,7 @@
   .ins .cur { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); color: inherit !important; }
   .ins .cur.eol { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); }
   .ins .cur.sel { background: linear-gradient(90deg, var(--hx-accent) 2px, var(--hx-plum) 2px); }
+  .eol { display: inline-block; width: 1ch; height: 18px; vertical-align: top; }
   .diag { font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
   .diag.error { color: var(--hx-err); }
   .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; opacity: .55; font-size: 11px; }
