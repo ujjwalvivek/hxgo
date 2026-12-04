@@ -1,0 +1,140 @@
+<script>
+  // Draws the server's viewport frame as plain DOM. No contenteditable: taps become
+  // {t:'tap'} and typing goes through the hidden textarea.
+  import { editor } from '../lib/editor.svelte.js'
+  import { app } from '../lib/app.svelte.js'
+
+  const LH = 18
+  let box = $state(), probe = $state()
+  const v = $derived(editor.view)
+  const insert = $derived(v?.mode === 'insert')
+
+  function segs(line, v) {
+    const t = line.text, len = t.length, n = line.n
+    const sels = (v.sels || []).filter((s) => s.l === n)
+    const curs = (v.cursors || []).filter((c) => c.l === n)
+    const hl = line.hl || []
+    const cuts = new Set([0, len])
+    for (const [a, b] of hl) { cuts.add(Math.min(a, len)); cuts.add(Math.min(b, len)) }
+    for (const s of sels) { cuts.add(Math.min(s.from, len)); cuts.add(Math.min(s.to, len)) }
+    for (const c of curs) if (c.c < len) { cuts.add(c.c); cuts.add(c.c + (/[\uD800-\uDBFF]/.test(t[c.c]) ? 2 : 1)) }
+    const xs = [...cuts].filter((x) => x >= 0 && x <= len).sort((a, b) => a - b)
+    const out = []
+    for (let i = 0; i < xs.length - 1; i++) {
+      const a = xs[i], b = xs[i + 1]
+      if (b <= a) continue
+      const h = hl.find(([x, y]) => x <= a && a < y)
+      const cur = curs.find((c) => c.c === a)
+      out.push({ a, s: t.slice(a, b), k: h ? 's-' + h[2] : '', sel: sels.some((s) => s.from <= a && a < s.to), cur: !!cur, pri: !!cur?.primary })
+    }
+    // the end-of-line cell: cursor past the last char, or a selection covering the newline
+    const ec = curs.find((c) => c.c >= len)
+    const es = sels.some((s) => s.to > len)
+    if (ec || es) out.push({ a: len, s: ' ', k: 'eol', sel: es, cur: !!ec, pri: !!ec?.primary })
+    return out
+  }
+
+  const curLine = $derived(v?.cursors?.find((c) => c.primary)?.l ?? v?.cursors?.[0]?.l)
+  const diagsAt = (n) => (v?.diags || []).filter((d) => d.l === n && n === curLine)
+  const digits = $derived(Math.max(2, String((v?.doc?.lines ?? 0) || 1).length))
+
+  // --- keep the server's rows/cols in step with the box (keyboard, rotation)
+  $effect(() => {
+    if (!box || !probe) return
+    const ro = new ResizeObserver(() => measure())
+    ro.observe(box)
+    measure()
+    return () => ro.disconnect()
+  })
+  function measure() {
+    if (!box || !probe) return
+    const cw = probe.getBoundingClientRect().width / 10 || 7.2
+    const gutter = 3 + 10 + (digits + 1) * cw + 6
+    editor.resize(Math.max(3, Math.floor((box.clientHeight - 4) / LH)), Math.max(10, Math.floor((box.clientWidth - gutter - 4) / cw)))
+  }
+
+  // --- wrapping can push the cursor below the fold: ask the server to scroll down
+  let scrolledFor = null
+  $effect(() => {
+    const f = v
+    if (!f || !box || scrolledFor === f) return
+    queueMicrotask(() => {
+      const el = box.querySelector('.pri') || box.querySelector('.cur')
+      if (!el) return
+      const H = box.clientHeight, top = box.getBoundingClientRect().top
+      const bottom = el.getBoundingClientRect().bottom - top
+      if (bottom <= H) return
+      let need = bottom - H, k = 0
+      for (const r of box.querySelectorAll('.row')) { if (need <= 0) break; need -= r.getBoundingClientRect().height; k++ }
+      scrolledFor = f
+      editor.scroll((f.top ?? 0) + Math.max(1, k))
+    })
+  })
+
+  function tap(e) {
+    const row = e.target.closest?.('.row')
+    if (!row || !v) return
+    const n = +row.dataset.n
+    let col = 0
+    if (e.target.closest('.txt')) {
+      const r = document.caretRangeFromPoint?.(e.clientX, e.clientY)
+      const p = !r && document.caretPositionFromPoint?.(e.clientX, e.clientY)
+      const node = r ? r.startContainer : p?.offsetNode
+      const off = r ? r.startOffset : p?.offset ?? 0
+      const span = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.('[data-c]')
+      if (span && row.contains(span)) col = span.classList.contains('eol') ? +span.dataset.c : +span.dataset.c + off
+      else col = (v.lines.find((l) => l.n === n)?.text.length) ?? 0
+    }
+    editor.tap(n, col)
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="code" data-testid="editor" bind:this={box} onclick={tap} onmousedown={(e) => insert && e.preventDefault()} class:ins={insert}>
+  <span class="probe" bind:this={probe} aria-hidden="true">MMMMMMMMMM</span>
+  {#if v && (v.lines?.length > 1 || v.lines?.[0]?.text || v.doc?.path)}
+    {#each v.lines as line (line.n)}
+      <div class="row" data-testid="line" class:cl={line.n === curLine} data-n={line.n}>
+        <span class="gut" style="width:calc({digits + 1}ch + 19px)"><span class="bar {line.diff || ''}" data-testid="gutter-diff" data-kind={line.diff || ''}></span><span class="dg {line.diag || ''}">{line.diag === 'error' ? '●' : line.diag ? '▲' : ''}</span><span class="num">{line.n + 1}</span></span>
+        <span class="txt" data-testid="line-text">{#each segs(line, v) as s}<span data-c={s.a} data-testid={s.cur && s.pri ? 'cursor' : s.sel ? 'sel' : undefined} class="{s.k}" class:sel={s.sel} class:cur={s.cur} class:pri={s.pri}>{s.s}</span>{/each}</span>
+      </div>
+      {#each diagsAt(line.n) as d}
+        <div class="diag {d.sev}" style="padding-left:calc({digits + 1}ch + 19px)">└ {d.sev}: {d.msg}</div>
+      {/each}
+    {/each}
+  {:else}
+    <div class="empty">
+      <img src="/wordmark/wordmark-text-dark.svg" alt="hxgo" width="120">
+      <div class="dim">{editor.conn === 'open' ? 'scratch buffer · i to type, Files to open' : 'connecting to hxgo…'}</div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .code { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 2px 0; font-size: 12px; line-height: 18px; background: var(--hx-bg); }
+  .probe { position: absolute; visibility: hidden; white-space: pre; font-size: 12px; }
+  .row { display: flex; align-items: flex-start; }
+  .row.cl { background: var(--hx-surface); }
+  .gut { flex-shrink: 0; display: flex; height: 18px; color: var(--hx-dim); }
+  .bar { width: 3px; height: 18px; margin-right: 0; }
+  .bar.add { background: var(--hx-add); } .bar.mod { background: var(--hx-accent); } .bar.del { background: linear-gradient(var(--hx-rose) 0 3px, transparent 3px); }
+  .dg { width: 10px; text-align: center; font-size: 8px; } .dg.warning { color: var(--hx-warn); } .dg.error { color: var(--hx-err); } .dg.info, .dg.hint { color: var(--hx-muted); }
+  .num { flex: 1; text-align: right; padding-right: 6px; }
+  .cl .num { color: var(--hx-accent); font-weight: 600; }
+  .txt { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; tab-size: 4; padding-right: 4px; }
+  .sel { background: var(--hx-plum); }
+  .cur { background: var(--hx-accent); color: var(--hx-bg) !important; }
+  .cur:not(.pri) { background: var(--hx-rose); }
+  .ins .cur { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); color: inherit !important; }
+  .ins .cur.eol { background: linear-gradient(90deg, var(--hx-accent) 2px, transparent 2px); }
+  .ins .cur.sel { background: linear-gradient(90deg, var(--hx-accent) 2px, var(--hx-plum) 2px); }
+  .diag { font-size: 10px; line-height: 15px; color: var(--hx-warn); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .diag.error { color: var(--hx-err); }
+  .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; opacity: .55; font-size: 11px; }
+  .s-keyword { color: var(--s-keyword); } .s-string { color: var(--s-string); } .s-comment { color: var(--s-comment); font-style: italic; }
+  .s-function { color: var(--s-function); } .s-type { color: var(--s-type); } .s-number { color: var(--s-number); } .s-constant { color: var(--s-constant); }
+  .s-builtin { color: var(--s-builtin); } .s-variable { color: var(--s-variable); } .s-property { color: var(--s-property); } .s-punctuation { color: var(--s-punctuation); }
+  .s-operator { color: var(--s-operator); } .s-attribute { color: var(--s-attribute); } .s-tag { color: var(--s-tag); } .s-macro { color: var(--s-macro); }
+  .s-namespace { color: var(--s-namespace); } .s-label { color: var(--s-label); } .s-escape { color: var(--s-escape); } .s-special { color: var(--s-special); }
+  .s-error { color: var(--s-error); text-decoration: underline wavy; }
+</style>

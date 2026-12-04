@@ -1,0 +1,133 @@
+// /ws/edit client. The server owns the editor; we draw its frames. Typing is echoed
+// locally right away (single cursor, insert mode) and replayed on top of every frame
+// until the server acks it. Unacked input survives sleeps, reconnects and reloads.
+import { rsock } from './api.js'
+
+const LS = localStorage
+const clientId = LS.getItem('hx.client') || (() => { const id = crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now(); LS.setItem('hx.client', id); return id })()
+
+function loadQueue() { try { return JSON.parse(LS.getItem('hx.queue') || '[]') } catch { return [] } }
+
+class Editor {
+  view = $state.raw(null)       // what we draw: last frame + local echo
+  conn = $state('connecting')
+  msg = $state(null)            // {level,text,at}
+  buffers = $state.raw(null)    // reply to {t:'buffers'}
+  base = null                   // last frame from the server
+  queue = loadQueue()           // unacked [{seq, m}]
+  seq = Number(LS.getItem('hx.seq') || 0)
+  lastAck = Number(LS.getItem('hx.ack') || 0)
+  size = { rows: 30, cols: 40 }
+  sock = null
+
+  start() {
+    if (this.sock) return
+    this.sock = rsock('/ws/edit', {
+      onstate: (s) => (this.conn = s),
+      onopen: () => {
+        this.sock.send({ t: 'hello', rows: this.size.rows, cols: this.size.cols, client: clientId, last_seq: this.lastAck })
+        for (const q of this.queue) this.sock.send(q.m)
+      },
+      onmessage: (d) => { let m; try { m = JSON.parse(d) } catch { return } this.onMessage(m) },
+    })
+  }
+
+  onMessage(m) {
+    if (m.t === 'frame') return this.onFrame(m)
+    if (m.t === 'msg') { this.msg = { level: m.level || 'info', text: m.text, at: Date.now() }; return }
+    if (m.t === 'buffers') { this.buffers = m.items || []; return }
+  }
+
+  onFrame(f) {
+    const b = this.base
+    if (b && f.doc && b.doc && f.doc.id != null && f.doc.id === b.doc.id && f.doc.rev != null && b.doc.rev != null
+      && f.doc.rev < b.doc.rev && !(f.ack > (b.ack ?? 0))) return // stale
+    if (typeof f.ack === 'number') {
+      if (f.ack > this.lastAck) { this.lastAck = f.ack; LS.setItem('hx.ack', f.ack) }
+      if (this.queue.length) { this.queue = this.queue.filter((q) => q.seq > f.ack); this.saveQueue() }
+    }
+    this.base = f
+    this.view = this.replay(f)
+  }
+
+  saveQueue() { LS.setItem('hx.queue', JSON.stringify(this.queue.slice(-500))) }
+
+  replay(f) {
+    if (!this.queue.length) return f
+    let v = f
+    for (const q of this.queue) v = echo(v, q.m)
+    return v
+  }
+
+  push(m) {
+    m.seq = ++this.seq
+    LS.setItem('hx.seq', this.seq)
+    this.queue.push({ seq: m.seq, m })
+    this.saveQueue()
+    this.view = echo(this.view, m)
+    this.sock?.send(m)
+  }
+
+  // --- API used by the UI
+  input(text) { if (text) this.push({ t: 'input', text }) }
+  key(key) { this.push({ t: 'key', key }) }
+  cmd(name, count = 1) { this.send({ t: 'cmd', name, count }) }
+  open(path, line) { this.send(line == null ? { t: 'open', path } : { t: 'open', path, line }) }
+  tap(line, col) { this.send({ t: 'tap', line, col }) }
+  scroll(top) { this.send({ t: 'scroll', top: Math.max(0, top) }) }
+  search(pattern, backwards = false) { this.send({ t: 'search', pattern, backwards }) }
+  command(line) { this.send({ t: 'command', line }) }
+  listBuffers() { this.buffers = null; this.send({ t: 'buffers' }) }
+  send(m) { if (!this.sock?.send(m)) this.msg = { level: 'warn', text: 'offline, reconnecting', at: Date.now() } }
+  resize(rows, cols) {
+    if (rows === this.size.rows && cols === this.size.cols) return
+    this.size = { rows, cols }
+    this.sock?.send({ t: 'resize', rows, cols })
+  }
+}
+
+// ---- local echo: apply an input/key op to a frame (single cursor, insert mode only)
+function echo(f, m) {
+  if (!f || f.mode !== 'insert' || !f.cursors || f.cursors.length !== 1) return f
+  const cur = f.cursors[0]
+  const li = f.lines.findIndex((l) => l.n === cur.l)
+  if (li < 0) return f
+  const lines = f.lines.slice()
+  const line = { ...lines[li] }
+  const t = line.text
+  let c = Math.min(cur.c, t.length), L = cur.l
+  const shift = (hl, at, d) => (hl || []).map(([a, b, k]) => [a >= at ? a + d : a, b > at || (b === at && d > 0 && a < at) ? b + d : b, k]).filter(([a, b]) => b > a)
+  if (m.t === 'input') {
+    const s = m.text
+    if (s.includes('\n')) return f
+    line.text = t.slice(0, c) + s + t.slice(c); line.hl = shift(line.hl, c, s.length); c += s.length
+    lines[li] = line
+  } else if (m.key === 'Backspace') {
+    if (c > 0) {
+      const w = c >= 2 && /[\uDC00-\uDFFF]/.test(t[c - 1]) ? 2 : 1
+      line.text = t.slice(0, c - w) + t.slice(c); line.hl = shift(line.hl, c, -w).map(([a, b, k]) => [Math.max(a, 0), b, k]); c -= w
+      lines[li] = line
+    } else if (li > 0 && lines[li - 1].n === L - 1) {
+      const prev = { ...lines[li - 1] }
+      c = prev.text.length; prev.text += t; prev.hl = (prev.hl || []).concat((line.hl || []).map(([a, b, k]) => [a + c, b + c, k]))
+      lines[li - 1] = prev; lines.splice(li, 1)
+      for (let i = li; i < lines.length; i++) lines[i] = { ...lines[i], n: lines[i].n - 1 }
+      L -= 1
+    } else return f
+  } else if (m.key === 'Delete') {
+    if (c >= t.length) return f
+    line.text = t.slice(0, c) + t.slice(c + 1); line.hl = shift(line.hl, c + 1, -1); lines[li] = line
+  } else if (m.key === 'Enter') {
+    const ind = (t.match(/^[ \t]*/) || [''])[0].slice(0, c)
+    const head = { ...line, text: t.slice(0, c), hl: (line.hl || []).filter(([a]) => a < c).map(([a, b, k]) => [a, Math.min(b, c), k]), diag: line.diag }
+    const tail = { n: L + 1, text: ind + t.slice(c), hl: (line.hl || []).filter(([, b]) => b > c).map(([a, b, k]) => [Math.max(a, c) - c + ind.length, b - c + ind.length, k]), diff: 'add', diag: null }
+    lines.splice(li, 1, head, tail)
+    for (let i = li + 2; i < lines.length; i++) lines[i] = { ...lines[i], n: lines[i].n + 1 }
+    L += 1; c = ind.length
+  } else if (m.key === 'Left') { if (c === 0) return f; c -= 1 }
+  else if (m.key === 'Right') { if (c >= t.length) return f; c += 1 }
+  else return f
+  return { ...f, lines, sels: [], cursors: [{ ...cur, l: L, c }], doc: f.doc && { ...f.doc, modified: true }, status: f.status && { ...f.status, pos: `${L + 1}:${c + 1}` } }
+}
+
+export const editor = new Editor()

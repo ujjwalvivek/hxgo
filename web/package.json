@@ -1,4 +1,22 @@
-{ "name": "hxgo-web", "private": true, "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build" },
-  "dependencies": { "@xterm/xterm": "^5.5.0", "@xterm/addon-fit": "^0.10.0" },
-  "devDependencies": { "svelte": "^5", "vite": "^7", "@sveltejs/vite-plugin-svelte": "^6" } }
+{
+  "name": "hxgo-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "mock": "node scripts/mock.mjs",
+    "shots": "node scripts/shots.mjs"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6",
+    "playwright": "^1.65.2",
+    "svelte": "^5",
+    "vite": "^7",
+    "ws": "^8.23.1"
+  }
+}

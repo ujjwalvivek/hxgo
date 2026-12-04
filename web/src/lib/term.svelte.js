@@ -1,0 +1,204 @@
+// Terminal store: one xterm.js instance fed by /ws/pty, cut into command blocks with
+// OSC 133 / 633 marks from the hxgo pwsh profile. xterm keeps the real screen state
+// (cursor moves, colors, alt screen); the block view reads text back out of its buffer.
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { api, rsock } from './api.js'
+import { app } from './app.svelte.js'
+
+const THEME = {
+  background: '#1D0912', foreground: '#F1D1D9', cursor: '#D392A7', cursorAccent: '#1D0912', selectionBackground: '#72314A',
+  black: '#2A0E1A', red: '#F2879F', green: '#9CC4A8', yellow: '#E6B47A', blue: '#B99AD6', magenta: '#D392A7', cyan: '#8FC9C4', white: '#F1D1D9',
+  brightBlack: '#8F6172', brightRed: '#F7A3B6', brightGreen: '#B5D8BF', brightYellow: '#F0CB9A', brightBlue: '#CDB5E6', brightMagenta: '#E8B4C6', brightCyan: '#AEDCD7', brightWhite: '#FFF3F6',
+}
+const KEYS = { Backspace: '\x7f', Enter: '\r', Tab: '\t', Escape: '\x1b', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~' }
+
+// VS Code 633;E escaping: \\ -> \, \xHH -> char
+const unesc = (s) => s.replace(/\\(\\|x([0-9a-fA-F]{2}))/g, (_, a, h) => (h ? String.fromCharCode(parseInt(h, 16)) : '\\'))
+
+class Term {
+  shells = $state.raw([])
+  id = $state(localStorage.getItem('hx.shell') || '1')
+  blocks = $state.raw([])
+  tick = $state(0)          // bumps after xterm parsed output (drives re-render)
+  raw = $state(false)       // show the xterm screen instead of blocks
+  alt = $state(false)       // program is on the alternate screen (vim, less, htop…)
+  ctrl = $state(false)
+  conn = $state('closed')
+  cwd = ''
+  term = null; fit = null; sock = null; el = null
+  pendingCmd = null
+  started = false
+
+  sink = {
+    text: (s) => {
+      if (this.ctrl && s.length === 1) { this.ctrl = false; return this.send(String.fromCharCode(s.toUpperCase().charCodeAt(0) & 31)) }
+      this.send(s)
+    },
+    key: (k) => { if (KEYS[k]) this.send(KEYS[k]) },
+    ctrl: (ch) => this.send(String.fromCharCode(ch.toUpperCase().charCodeAt(0) & 31)),
+  }
+
+  send(d) { this.sock?.send({ i: d }) }
+
+  mount(el) {
+    this.el = el
+    if (!this.term) this.create()
+    if (!this.term.element) this.term.open(el)
+    const ta = this.term.textarea
+    if (ta) { ta.readOnly = true; ta.tabIndex = -1; ta.setAttribute('inputmode', 'none') }
+    const ro = new ResizeObserver(() => this.refit())
+    ro.observe(el)
+    this.refit()
+    return () => ro.disconnect()
+  }
+
+  create() {
+    const t = new Terminal({ fontSize: 11, lineHeight: 1.15, fontFamily: "'hx mono', monospace", theme: THEME, scrollback: 5000,
+      allowProposedApi: true, cursorStyle: 'bar', cursorBlink: false, convertEol: false, drawBoldTextInBrightColors: false })
+    const fit = new FitAddon()
+    t.loadAddon(fit)
+    this.term = t; this.fit = fit
+    const p = t.parser
+    const mark = (d) => { this.osc(d); return true }
+    p.registerOscHandler(133, mark)
+    p.registerOscHandler(633, (d) => {
+      if (d.startsWith('E;')) { this.pendingCmd = unesc(d.slice(2).split(';')[0]); return true }
+      if (/^[ABCD]/.test(d)) return mark(d)
+      return true
+    })
+    p.registerOscHandler(7, (d) => { this.cwd = d; return true })
+    let raf = 0
+    t.onWriteParsed(() => {
+      if (raf) return
+      raf = requestAnimationFrame(() => { raf = 0; this.alt = t.buffer.active.type === 'alternate'; this.tick++ })
+    })
+    t.onResize(({ cols, rows }) => this.sock?.send({ r: [cols, rows] }))
+    // xterm answers terminal queries (cursor position etc.) through onData; forward them
+    t.onData((d) => this.send(d))
+    t.onBinary((d) => this.send(d))
+  }
+
+  osc(d) {
+    const t = this.term, now = performance.now()
+    const kind = d[0]
+    const last = this.blocks.at(-1)
+    if (kind === 'A') { if (last && last.exit == null && last.start) this.finish(last, null) }
+    else if (kind === 'C') {
+      const cmd = this.pendingCmd ?? ''
+      this.pendingCmd = null
+      const b = { id: Math.random(), cmd, cwd: this.cwd, start: t.registerMarker(0), end: null, exit: null, t0: now, t1: 0, open: false }
+      this.blocks = [...this.blocks.slice(-199), b]
+      if (cmd) this.remember(cmd)
+    } else if (kind === 'D') {
+      if (last && last.exit == null) { const code = d.split(';')[1]; this.finish(last, code === undefined || code === '' ? 0 : Number(code)) }
+    }
+  }
+  finish(b, code) { b.exit = code ?? 0; b.end = this.term.registerMarker(0); b.t1 = performance.now(); this.blocks = [...this.blocks] }
+
+  /** Text lines of a block's output, wrapped lines joined back together. */
+  lines(b) {
+    const buf = this.term?.buffer.normal
+    if (!buf || !b.start || b.start.isDisposed || b.start.line < 0) return ['(scrolled out of history)']
+    let from = b.start.line
+    const to = b.end && !b.end.isDisposed ? b.end.line : buf.baseY + buf.cursorY + 1
+    const out = []
+    for (let i = from; i < to; i++) {
+      const l = buf.getLine(i)
+      if (!l) continue
+      const s = l.translateToString(true)
+      if (l.isWrapped && out.length) out[out.length - 1] += s; else out.push(s)
+    }
+    // first line is usually the prompt line the command was typed on
+    if (out.length && (out[0].includes(b.cmd) || /^PS .*>/.test(out[0]))) out.shift()
+    while (out.length && !out.at(-1).trim()) out.pop()
+    return out
+  }
+
+  /** The line the cursor is on, split at the cursor (what the prompt box shows). */
+  cursorLine() {
+    const t = this.term
+    if (!t) return ['', '']
+    const b = t.buffer.active
+    const l = b.getLine(b.baseY + b.cursorY)
+    const s = l ? l.translateToString(false) : ''
+    return [s.slice(0, b.cursorX), s.slice(b.cursorX).replace(/\s+$/, '')]
+  }
+
+  refit() {
+    if (!this.fit || !this.el || !this.el.clientWidth) return
+    try { this.fit.fit() } catch {}
+  }
+
+  start(project) {
+    if (this.started) return
+    this.started = true
+    this.loadShells()
+    this.connect(project)
+  }
+  connect(project = app.project) {
+    this.sock?.close()
+    const id = this.id
+    this.sock = rsock(() => `/ws/pty?id=${encodeURIComponent(id)}${project ? `&project=${encodeURIComponent(project)}` : ''}`, {
+      binary: true,
+      onstate: (s) => (this.conn = s),
+      onopen: () => {
+        // the server replays recent output on attach: start from a clean screen
+        this.term.reset(); this.blocks = []; this.pendingCmd = null
+        this.sock.send({ r: [this.term.cols, this.term.rows] })
+        this.loadShells()
+      },
+      onmessage: (d) => this.term.write(typeof d === 'string' ? d : new Uint8Array(d)),
+    })
+  }
+  async loadShells() { try { const r = await api('/api/shells'); this.shells = Array.isArray(r) ? r : r.shells || [] } catch {} }
+  switchTo(id) { this.id = String(id); localStorage.setItem('hx.shell', this.id); this.connect() }
+  newShell() {
+    const n = Math.max(0, ...this.shells.map((s) => Number(s.id) || 0), Number(this.id) || 0) + 1
+    this.switchTo(n)
+  }
+  async kill() {
+    try { await api('/api/shells/kill', { id: this.id }) } catch (e) { app.say(e.message, 'error') }
+    await this.loadShells()
+    const other = this.shells.find((s) => s.id !== this.id && s.alive !== false)
+    this.switchTo(other ? other.id : '1')
+  }
+
+  histKey() { return 'hx.hist.' + (app.project || '_') }
+  history() { try { return JSON.parse(localStorage.getItem(this.histKey()) || '[]') } catch { return [] } }
+  remember(cmd) { const h = this.history().filter((c) => c !== cmd); h.unshift(cmd); localStorage.setItem(this.histKey(), JSON.stringify(h.slice(0, 12))) }
+  run(cmd) { this.send(cmd + '\r') }
+
+  /** cwd from OSC 7 ("file://host/C:/x/y") -> "C:\x\y" */
+  cwdPath(cwd) {
+    if (!cwd) return ''
+    let p = cwd.replace(/^file:\/\/[^/]*/, '')
+    try { p = decodeURIComponent(p) } catch {}
+    if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1)
+    return p
+  }
+  /** "src/main.rs" said by a command run in cwd -> "project/src/main.rs" on the wire, or null */
+  wirePath(ref, cwd) {
+    const root = (app.root || '').replace(/\\/g, '/').replace(/\/+$/, '')
+    let p = ref.replace(/\\/g, '/')
+    const base = this.cwdPath(cwd).replace(/\\/g, '/') || (root && app.project ? `${root}/${app.project}` : '')
+    if (!/^[A-Za-z]:\//.test(p) && !p.startsWith('/')) p = `${base}/${p}`
+    const parts = []
+    for (const s of p.split('/')) { if (s === '..') parts.pop(); else if (s && s !== '.') parts.push(s) }
+    p = parts.join('/')
+    if (!root) return null
+    const r = root.replace(/^\//, '')
+    if (p.toLowerCase().startsWith(r.toLowerCase() + '/')) return p.slice(r.length + 1)
+    return null
+  }
+}
+
+// path:line(:col) as printed by rustc, tsc, node, python tracebacks, eslint…
+export const REF = /(?:^|[\s("'`])((?:[A-Za-z]:)?[\w.\-\\/@]*[\w\-]\.[A-Za-z0-9]{1,8})(?::|", line |\()(\d+)(?:[:,](\d+))?/g
+export function refs(line) {
+  const out = []
+  for (const m of line.matchAll(REF)) out.push({ file: m[1], line: Number(m[2]), col: m[3] ? Number(m[3]) : null, text: m[0].trim() })
+  return out
+}
+
+export const term = new Term()

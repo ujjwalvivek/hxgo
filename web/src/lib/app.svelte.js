@@ -1,0 +1,63 @@
+// App-wide state: which sheet is open, projects, git status, live fs/git events.
+import { api, qs, rsock } from './api.js'
+import { editor } from './editor.svelte.js'
+
+class App {
+  sheet = $state(null)          // 'files' | 'term' | 'agent' | null
+  tab = $state('files')         // files panel tab: 'files' | 'git'
+  root = $state('')
+  projects = $state.raw([])
+  picked = $state(localStorage.getItem('hx.project') || '') // project chosen in Files when no doc is open
+  git = $state({})              // project -> /api/git reply (or {error})
+  toast = $state(null)
+  fsTick = $state(0)            // bumps on fs_changed so trees refetch
+  gitDiff = $state(null)        // {project, path} to show in Git tab
+
+  project = $derived(editor.view?.doc?.project || this.picked || this.projects[0]?.name || '')
+
+  async start() {
+    this.loadProjects()
+    rsock('/ws/events', {
+      onmessage: (d) => {
+        let m; try { m = JSON.parse(d) } catch { return }
+        if (m.t === 'fs_changed') { this.fsTick++; this.refreshGitSoon() }
+        else if (m.t === 'git_changed') this.loadGit(m.project)
+        else if (m.t === 'saved') this.refreshGitSoon()
+      },
+      onopen: () => { this.fsTick++; this.refreshGitSoon() },
+    })
+  }
+
+  async loadProjects() {
+    try { const r = await api('/api/projects'); this.root = r.root || ''; this.projects = r.projects || [] }
+    catch (e) { this.say(`projects: ${e.message}`, 'error') }
+  }
+
+  pick(name) { this.picked = name; localStorage.setItem('hx.project', name) }
+
+  projectDir(name = this.project) {
+    if (!this.root || !name) return ''
+    const sep = this.root.includes('\\') ? '\\' : '/'
+    return this.root.replace(/[\\/]+$/, '') + sep + name
+  }
+
+  async loadGit(project = this.project) {
+    if (!project) return
+    const p = this.projects.find((x) => x.name === project)
+    if (p && p.git === false) { this.git = { ...this.git, [project]: { nogit: true } }; return }
+    try { const r = await api('/api/git?' + qs({ project })); this.git = { ...this.git, [project]: r } }
+    catch (e) { this.git = { ...this.git, [project]: { error: e.message } } }
+  }
+  #gitT = 0
+  refreshGitSoon() { clearTimeout(this.#gitT); this.#gitT = setTimeout(() => this.loadGit(), 400) }
+
+  open(sheet) { this.sheet = sheet; if (sheet === 'files' && this.tab === 'git') this.loadGit() }
+  close() { this.sheet = null }
+
+  say(text, level = 'info') { this.toast = { text, level, at: Date.now() } }
+
+  /** Open a file in the editor and go back to it. path = "project/rel/path". */
+  openFile(path, line) { editor.open(path, line); const p = path.split('/')[0]; if (p) this.pick(p); this.sheet = null }
+}
+
+export const app = new App()
