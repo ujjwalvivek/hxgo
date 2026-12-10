@@ -186,6 +186,28 @@ test('show: a commit\'s message, author and files, and one file\'s diff in it', 
   await expect(api.get('/api/git/show?project=alpha&hash=zz;rm')).rejects.toThrow(/hex/)
 })
 
+test('amend folds changes into the last commit; undo takes an unpushed commit back, keeping its changes', async ({ api }) => {
+  const g = disk('gamma')
+  fs.writeFileSync(path.join(g, 'amend.txt'), 'one\n'); git(g, 'add', 'amend.txt')
+  await api.post('/api/git/commit', { project: 'gamma', message: 'add amend.txt' })
+  fs.writeFileSync(path.join(g, 'amend2.txt'), 'two\n'); git(g, 'add', 'amend2.txt')
+  await api.post('/api/git/commit', { project: 'gamma', amend: true })
+  let st = await api.get('/api/git?project=gamma')
+  expect(st.log[0].subject).toBe('add amend.txt')
+  expect(st.files).toEqual([])
+  await api.post('/api/git/commit', { project: 'gamma', amend: true, message: 'add two files' })
+  st = await api.get('/api/git?project=gamma')
+  expect(st.log[0].subject).toBe('add two files')
+  const u = await api.post('/api/git/undo', { project: 'gamma' })
+  expect(u.subject).toBe('add two files')
+  st = await api.get('/api/git?project=gamma')
+  expect(st.files.filter((f: any) => f.staged).map((f: any) => f.path).sort()).toEqual(['amend.txt', 'amend2.txt'])
+  expect(st.ahead).toBe(0)
+  // nothing unpushed now (or only the first commit left): undo refuses
+  await expect(api.post('/api/git/undo', { project: 'gamma' })).rejects.toThrow(/already pushed|first commit/)
+  git(g, 'reset', '-q'); fs.rmSync(path.join(g, 'amend.txt')); fs.rmSync(path.join(g, 'amend2.txt'))
+})
+
 test('commit with nothing staged or no message is an error', async ({ api }) => {
   await api.fail('POST', '/api/git/commit', { project: 'gamma', message: 'nothing' })
   writeDisk('gamma/c.txt', 'c\n')

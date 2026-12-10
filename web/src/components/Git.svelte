@@ -23,11 +23,17 @@
   }
   const stage = (f) => run(f.staged ? 'unstage' : 'stage', f.staged ? '/api/git/unstage' : '/api/git/stage', { paths: [f.path] })
   const stageAll = () => run('stage', '/api/git/stage', { paths: g.files.filter((f) => !f.staged).map((f) => f.path) })
+  // amend: fold staged changes (and a new message, if typed) into the last commit
+  let amend = $state(false)
   async function commit() {
-    if (!msg.trim()) return app.say('write a commit message', 'warn')
-    if (!g.files.some((f) => f.staged)) await stageAll()
-    const r = await run('commit', '/api/git/commit', { message: msg.trim() })
-    if (r?.hash) { app.say(`committed ${r.hash.slice(0, 7)}`); msg = '' }
+    if (!amend && !msg.trim()) return app.say('write a commit message', 'warn')
+    if (!amend && !g.files.some((f) => f.staged)) await stageAll()
+    const r = await run(amend ? 'amend' : 'commit', '/api/git/commit', { message: msg.trim(), amend })
+    if (r?.hash) { app.say(`${amend ? 'amended' : 'committed'} ${r.hash.slice(0, 7)}`); msg = ''; amend = false }
+  }
+  async function undoLast() {
+    const r = await run('undo', '/api/git/undo', {})
+    if (r?.ok) { cm = null; if (!msg.trim()) msg = r.subject; app.say('last commit undone: its changes are staged') }
   }
   // a file's changes as hunks, staged and not, each staged or unstaged on its own (like helide's
   // git panel); a new or binary file has no hunks and shows its whole diff instead
@@ -164,29 +170,30 @@
       {/if}
     {:else}<div class="note">clean</div>{/each}
 
-    <label class="cm"><span class="rule">commit message</span>
+    <label class="cm"><span class="rule">commit message<button type="button" class="am" class:on={amend} data-testid="git-amend" onclick={() => (amend = !amend)} aria-pressed={amend}>amend last</button></span>
       <input data-testid="commit-msg" class="inp" bind:value={msg} placeholder="what changed" autocomplete="off" autocorrect="on" enterkeyhint="done"></label>
     <div class="g2">
-      <button data-testid="commit" class="btn pri" disabled={!!busy || !g.files.length} onclick={commit}><Icon n={busy === 'commit' ? 'spin' : 'commit'} spin={busy === 'commit'} />commit</button>
+      <button data-testid="commit" class="btn pri" disabled={!!busy || (!g.files.length && !amend)} onclick={commit}><Icon n={busy === 'commit' || busy === 'amend' ? 'spin' : 'commit'} spin={busy === 'commit' || busy === 'amend'} />{amend ? 'amend' : 'commit'}</button>
       <button data-testid="push" class="btn out" disabled={!!busy} onclick={() => run('push', '/api/git/push')}><Icon n={busy === 'push' ? 'spin' : 'push'} spin={busy === 'push'} />push {g.ahead ?? 0}</button>
     </div>
 
     <div class="rule sec">history</div>
     <div class="graph">
       {#each g.log || [] as c, i}
-        <button class="log" data-testid="git-log-item" data-hash={c.hash} class:head={i === 0} class:open={cm?.short === c.hash} onclick={() => showCommit(c.hash)}><span class="node"></span><span class="hash">{c.hash.slice(0, 7)}</span> {c.subject} <span class="dim">{c.when}</span></button>
+        <!-- a div, not a button: iOS doesn't let a button grow with wrapped text -->
+        <div class="log" role="button" tabindex="0" data-testid="git-log-item" data-hash={c.hash} class:head={i === 0} class:open={cm?.short === c.hash} onclick={() => showCommit(c.hash)} onkeydown={(e) => e.key === 'Enter' && showCommit(c.hash)}><span class="node"></span><span class="hash">{c.hash.slice(0, 7)}</span> {c.subject} <span class="dim">{c.when}</span></div>
         {#if cm?.short === c.hash}
           <div class="cd" data-testid="git-commit">
             {#if cm.loading}<div class="dim">loading…</div>
             {:else if cm.error}<div class="err">{cm.error}</div>
             {:else}
-              <div class="cs">{cm.subject}</div>
-              {#if cm.body}<pre class="cb">{cm.body}</pre>{/if}
               <div class="dim ca">{cm.author} · {cm.when} · {cm.hash.slice(0, 12)}</div>
+              {#if cm.body}<pre class="cb">{cm.body}</pre>{/if}
               {#each cm.files as f}
                 <button class="cf" data-testid="git-commit-file" onclick={() => showCommitFile(f.path)}><span class="g-{f.status} st">{f.status}</span><span class="ell">{f.path}</span><span class="n"><span class="add">+{f.add ?? '·'}</span> <span class="del">-{f.del ?? '·'}</span></span></button>
                 {#if commitDiff?.path === f.path}<pre class="diff">{#each commitDiff.text.split('\n') as l}<span class={lc(l)}>{l}{'\n'}</span>{/each}</pre>{/if}
               {/each}
+              {#if i === 0 && (g.ahead > 0 || !g.upstream)}<div class="acts"><button class="btn" data-testid="git-undo" disabled={!!busy} onclick={undoLast}>undo this commit (keeps its changes)</button></div>{/if}
             {/if}
           </div>
         {/if}
@@ -223,17 +230,21 @@
   .cm { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; flex-shrink: 0; }
   .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); flex-shrink: 0; }
   /* history as a graph: one rail, a square node per commit, the head filled */
-  .graph { position: relative; padding-left: 2px; }
+  .graph { position: relative; padding-left: 2px; flex-shrink: 0; }
   .log { position: relative; padding-left: 16px; font-size: 11px; line-height: 18px; overflow-wrap: anywhere; }
   .log::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--hx-plum); }
-  .log:first-child::before { top: 9px; } .log:last-child::before { bottom: calc(100% - 9px); }
-  .node { position: absolute; left: 1px; top: 6px; width: 7px; height: 7px; background: var(--hx-bg); border: 1px solid var(--hx-accent); }
+  .log:first-child::before { top: 12px; } .log:last-child::before { bottom: calc(100% - 12px); }
+  .node { position: absolute; left: 1px; top: 9px; width: 7px; height: 7px; background: var(--hx-bg); border: 1px solid var(--hx-accent); }
   .log.head .node { background: var(--hx-accent); }
   .hash { color: var(--hx-accent); }
-  button.log { display: block; width: 100%; text-align: left; }
-  button.log.open { background: var(--hx-panel); }
-  .cd { margin: 0 0 4px 16px; padding: 4px 6px; border-left: 2px solid var(--hx-accent); background: var(--hx-night); display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
-  .cs { font-weight: 600; overflow-wrap: anywhere; }
+  .log { cursor: pointer; padding-top: 3px; padding-bottom: 3px; }
+  .log:active { background: var(--hx-plum); }
+  .log.open { background: var(--hx-panel); font-weight: 600; }
+  /* the details sit under the commit's text, on the same rail */
+  .cd { position: relative; margin: 0 0 6px; padding: 2px 6px 4px 16px; background: var(--hx-panel); display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+  .cd::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--hx-plum); }
+  .am { margin-left: 8px; height: 18px; padding: 0 6px; font-size: 10px; border: 1px solid var(--hx-border); color: var(--hx-muted); text-transform: none; letter-spacing: 0; }
+  .am.on { border-color: var(--hx-accent); color: var(--hx-accent); font-weight: 600; }
   .cb { margin: 0; font: inherit; white-space: pre-wrap; color: var(--hx-out); overflow-wrap: anywhere; }
   .ca { font-size: 10px; }
   .cf { display: flex; align-items: center; gap: 6px; min-height: 24px; text-align: left; width: 100%; }

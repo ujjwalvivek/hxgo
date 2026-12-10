@@ -34,6 +34,7 @@ pub fn routes() -> Router<S> {
         .route("/api/git/checkout", post(checkout))
         .route("/api/git/stash", post(stash))
         .route("/api/git/show", get(show))
+        .route("/api/git/undo", post(undo))
         .route("/api/git/commit", post(commit))
         .route("/api/git/push", post(push))
         .route("/api/git/fetch", post(fetch))
@@ -352,7 +353,11 @@ struct PathsB {
 #[derive(Deserialize)]
 struct CommitB {
     project: String,
+    #[serde(default)]
     message: String,
+    /// Fold the staged changes (and the message, if one is given) into the last commit.
+    #[serde(default)]
+    amend: bool,
 }
 #[derive(Deserialize)]
 struct ProjectB {
@@ -417,6 +422,15 @@ async fn discard(State(s): State<S>, Json(b): Json<PathsB>) -> ApiResult<Json<Va
 
 async fn commit(State(s): State<S>, Json(b): Json<CommitB>) -> ApiResult<Json<Value>> {
     let dir = project(&s, &b.project)?;
+    if b.amend {
+        if b.message.trim().is_empty() {
+            must(&dir, &["commit", "-q", "--amend", "--no-edit"], None).await?;
+        } else {
+            must(&dir, &["commit", "-q", "--amend", "-F", "-"], Some(&b.message)).await?;
+        }
+        let h = must(&dir, &["rev-parse", "--short", "HEAD"], None).await?;
+        return Ok(done(&s, &b.project, json!({ "hash": h.stdout.trim() })));
+    }
     if b.message.trim().is_empty() {
         return Err(bad("empty commit message"));
     }
@@ -632,6 +646,22 @@ async fn stash(State(s): State<S>, Json(b): Json<StashB>) -> ApiResult<Json<Valu
     }
     s.ctx.publish(Event::FsChanged { paths: vec![dir.clone()] });
     Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+/// Undo the last commit, keeping its changes staged (`reset --soft HEAD~1`). Refused once it is
+/// pushed (it is on the upstream) and for a repository's first commit.
+async fn undo(State(s): State<S>, Json(b): Json<ProjectB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    if !run(&dir, &["rev-parse", "-q", "--verify", "HEAD~1"], None).await?.ok {
+        return Err(bad("the first commit can't be undone here"));
+    }
+    let st = read_status(&dir).await?;
+    if st.upstream.is_some() && st.ahead == 0 {
+        return Err(bad("the last commit is already pushed: undo it with a new commit instead"));
+    }
+    let subject = must(&dir, &["log", "-1", "--format=%s"], None).await?.stdout.trim().to_string();
+    must(&dir, &["reset", "-q", "--soft", "HEAD~1"], None).await?;
+    Ok(done(&s, &b.project, json!({ "ok": true, "subject": subject })))
 }
 
 // --- one commit ----------------------------------------------------------------------------

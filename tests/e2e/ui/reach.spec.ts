@@ -45,21 +45,25 @@ test('a ?file= link opens the file at its line and column, then leaves the addre
 })
 
 test('discard is two taps under the diff and restores the file', async ({ page, app }) => {
-  const before = fs.readFileSync(disk('gamma/a.txt'), 'utf8')
-  writeDisk('gamma/a.txt', before + 'ui scribble\n')
+  // a committed file of its own: other specs change gamma's a.txt
+  const name = `discard-${Date.now().toString(36)}.txt`
+  const before = 'kept\n'
+  writeDisk(`gamma/${name}`, before)
+  git(disk('gamma'), 'add', name); git(disk('gamma'), 'commit', '-q', '-m', 'discard base'); git(disk('gamma'), 'push', '-q')
+  writeDisk(`gamma/${name}`, before + 'ui scribble\n')
   await app.key('files').tap()
   await app.files.tabGit.tap()
   await page.getByTestId('git-repo').tap()
   await page.getByTestId('git-repo-item').filter({ hasText: 'gamma' }).first().tap()
-  const row = page.getByTestId('git-file').filter({ hasText: 'a.txt' })
+  const row = page.getByTestId('git-file').filter({ hasText: name })
   await row.locator('.path').tap()
   const btn = page.getByTestId('git-discard')
   await expect(btn).toHaveText(/discard changes/)
   await btn.tap()
   await expect(btn).toHaveText(/tap again/)
-  expect(fs.readFileSync(disk('gamma/a.txt'), 'utf8')).toContain('ui scribble') // one tap does nothing
+  expect(fs.readFileSync(disk(`gamma/${name}`), 'utf8')).toContain('ui scribble') // one tap does nothing
   await btn.tap()
-  await expect.poll(() => fs.readFileSync(disk('gamma/a.txt'), 'utf8')).toBe(before)
+  await expect.poll(() => fs.readFileSync(disk(`gamma/${name}`), 'utf8')).toBe(before)
   await expect(row).toHaveCount(0)
   git(disk('gamma'), 'status', '--short') // still a healthy repo
 })
@@ -162,8 +166,9 @@ test('git panel: a commit in the history opens its details and a file diff', asy
   await page.getByTestId('git-repo').tap()
   await page.getByTestId('git-repo-item').filter({ hasText: 'alpha' }).first().tap()
   await page.getByTestId('git-log-item').filter({ hasText: 'init alpha' }).tap()
+  await expect(page.getByTestId('git-log-item').filter({ hasText: 'init alpha' })).toHaveClass(/open/)
   const c = page.getByTestId('git-commit')
-  await expect(c).toContainText('init alpha')
+  await expect(c.getByTestId('git-commit-file').first()).toBeVisible()
   await c.getByTestId('git-commit-file').first().tap()
   await expect(c.locator('pre.diff')).toBeVisible()
 })
@@ -197,4 +202,37 @@ test('agent: the session list starts another claude, lists it, and closes it', a
   await page.getByTestId('agent-switch').tap()
   await expect(page.locator(`[data-testid=agent-session][data-id=${id}]`)).toHaveCount(0)
   await app.agent.close.tap()
+})
+
+test('agent: the CLAUDE and OPENCODE tags switch between the two agents', async ({ page, app }) => {
+  test.skip(!onPath('claude') || !onPath('opencode') || !process.env.HXGO_E2E_AGENT, 'set HXGO_E2E_AGENT=1 with claude and opencode installed')
+  const urls: string[] = []
+  page.on('websocket', (ws) => urls.push(ws.url()))
+  await app.key('agent').tap()
+  await page.getByTestId('agent-kind-claude').tap()
+  await expect.poll(() => urls.at(-1) || '').toMatch(/kind=claude/)
+  await page.getByTestId('agent-kind-opencode').tap()
+  await expect.poll(() => urls.at(-1) || '').toMatch(/kind=opencode/)
+  await expect(page.getByTestId('agent-kind-opencode')).not.toHaveClass(/off/)
+  await app.agent.close.tap()
+})
+
+test('open files: the name in the top bar lists them; switch, close one, close an unsaved one with two taps', async ({ page, app, ed }) => {
+  const a = scratch('tab-a.txt', 'a\n'), b = scratch('tab-b.txt', 'b\n')
+  await ed.open(a); await ed.open(b)
+  await ed.cmds('insert_mode'); await ed.send({ t: 'input', seq: 7001, text: 'x' }); await ed.cmd('normal_mode') // b unsaved
+  await page.getByTestId('buffers-open').tap()
+  const row = (w: string) => page.locator(`[data-testid=buffer][data-path="${w}"]`)
+  await expect(row(a)).toBeVisible()
+  await expect(row(b)).toContainText('[+]')
+  await row(a).locator('.nm').tap()
+  await expect(app.docName).toHaveText(/tab-a\.txt$/)
+  await page.getByTestId('buffers-open').tap()
+  await row(b).getByTestId('buffer-close').tap()
+  await expect(row(b).getByTestId('buffer-close')).toHaveText('discard?')
+  await row(b).getByTestId('buffer-close').tap()
+  await expect(row(b)).toHaveCount(0)
+  await expect(app.docName).toHaveText(/tab-a\.txt$/) // still on the file you were on
+  await page.getByTestId('buffers-browse').tap()
+  await expect(app.files.panel).toBeVisible()
 })

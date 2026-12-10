@@ -146,7 +146,14 @@
   const curName = $derived(t.agents.find((a) => a.id === t.id)?.name || '')
   $effect(() => { if (!shown) return; t.loadAgents(); const iv = setInterval(() => t.loadAgents(), 10_000); return () => clearInterval(iv) })
   function openMenu() { menu = !menu; if (menu) t.loadAgents() }
-  function pick(id, kind) { ui.agent = kind; ui.agentId = id; menu = false }
+  function pick(id, kind) { ui.agent = kind; ui.agentId = id; ui.agentLast = { ...ui.agentLast, [kind]: id }; menu = false }
+  // the quick switch: the other agent, at the session of it you looked at last
+  function toKind(kind) {
+    if (kind === t.agentKind) return openMenu()
+    const last = ui.agentLast[kind]
+    const alive = last && t.agents.some((a) => a.id === last && a.alive !== false)
+    pick(alive ? last : t.agents.find((a) => a.kind === kind && a.alive !== false)?.id || '', kind)
+  }
   function newSession(kind) { pick(t.newAgentId(kind), kind) }
   async function closeSession() {
     menu = false
@@ -189,7 +196,7 @@
 <input bind:this={picker} type="file" accept="image/*" multiple hidden data-testid="agent-image-input" onchange={(e) => { const fs = [...e.currentTarget.files]; e.currentTarget.value = ''; sendImages(fs) }}>
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
-    <span class="ttl"><Icon n="agent" class="acc" /><button class="who ell" data-testid="agent-switch" onclick={openMenu} aria-label="Agent sessions"><span class="kd">{t.agentKind}</span><span class="ell">{curName || agentLabel(t.id, t.agentKind)}</span><Icon n={menu ? 'chevDown' : 'chev'} class="chev" /></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
+    <span class="ttl"><Icon n="agent" class="acc" /><span class="kinds" role="group" aria-label="Agent">{#each ['claude', 'opencode'] as k}<button class="kd" class:off={t.agentKind !== k} data-testid="agent-kind-{k}" onclick={() => toKind(k)}>{k}</button>{/each}</span><button class="who ell" data-testid="agent-switch" onclick={openMenu} aria-label="Agent sessions"><span class="ell">{curName || agentLabel(t.id, t.agentKind)}</span><Icon n={menu ? 'chevDown' : 'chev'} class="chev" /></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
     <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A-</button>
     <button class="hb" data-testid="agent-zoom-in" onclick={() => t.zoom(1)} aria-label="Bigger text">A+</button>
     <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart the agent"><Icon n="refresh" /></button>
@@ -224,6 +231,9 @@
   .amenu > button.on { font-weight: 600; background: var(--hx-panel); border-left-color: var(--hx-accent); }
   .mnote { padding: 4px 10px; font-size: 11px; }
   .mrow { display: flex; border-top: 1px solid var(--hx-border); } .mrow button { flex: 1; height: var(--row-h); display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); border-left: 1px solid var(--hx-border); }
+  .kinds { display: inline-flex; gap: 1px; flex-shrink: 0; margin-right: 6px; }
+  .kinds .kd { margin-right: 0; height: 18px; display: inline-flex; align-items: center; }
+  .kd.off { background: var(--hx-surface); color: var(--hx-muted); }
   .kd { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); background: var(--hx-accent); padding: 0 4px; margin-right: 6px; flex-shrink: 0; }
   .who { display: flex; align-items: center; min-width: 0; }
   .row { display: flex; align-items: center; min-width: 0; }

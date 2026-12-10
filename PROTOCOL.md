@@ -281,6 +281,10 @@ Errors: non-2xx with `{"error":"…"}`.
   `create:true` makes a new branch from here. git's own refusal (uncommitted changes in the way) comes back as the error.
 - `POST /api/git/stash` `{"project","action":"push"|"pop","message"?}`: push takes every change, untracked files
   included; pop applies the latest. `GET /api/git` lists them as `"stashes":[{"ref":"stash@{0}","subject":"…"}]`.
+- `POST /api/git/commit` `{"project","message","amend":true}` folds the staged changes into the last commit; with an empty
+  `message` it keeps the old one (`--amend --no-edit`).
+- `POST /api/git/undo` `{"project"}` → `reset --soft HEAD~1`: the last commit goes, its changes stay staged; reply
+  `{"ok","subject"}`. Refused for the first commit and once the commit is on the upstream.
 - `GET /api/git/show?project&hash` → one commit: `{"hash","author","when","subject","body","files":[{"path","status","add","del"}]}`
   (a merge lists what it brought in, against its first parent). With `&path=` → `{"diff"}`, that file's change in it.
 - `POST /api/git/push` sets the upstream (`push -u origin HEAD`) on a branch's first push.

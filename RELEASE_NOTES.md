@@ -2,6 +2,12 @@
 
 A phone-first, Helix-style code editor: helide-web's counterpart for the phone. It runs on a Linux server next to your code and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent fish terminals, and the opencode and claude agents. `hxgo-linux-x86_64` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.5.1
+- Open files: tap the file name in the top bar for the list of open files, to switch or close them (unsaved ones ask first), like the terminal's shells and the agent's sessions.
+- Agent: the CLAUDE and OPENCODE tags in the header switch between the two agents in one tap; the session name still opens the session list.
+- Git: **amend last** folds staged changes (and a new message) into the last commit; the latest commit has **undo** while it isn't pushed.
+- Git history: long commit subjects wrap properly on iPhone, and a commit's details read as part of it.
+
 ## What's new in 0.5.0
 - Files: search text inside files, not just names. Matching lines come grouped by file, in the current repo or all of them, with the match highlighted; tap one to open the file at that line. Regex with smart case, like helide's `space /`; text that isn't a valid regex is searched as written.
 - Images open in a viewer instead of as text: fit to the screen, or tap for real size.

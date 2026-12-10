@@ -216,7 +216,7 @@ Each command folds into a block with its exit status and time. A failed block sh
 
 <p align="center"><img src="media/agent.png" alt="Agent" width="300"></p>
 
-The Agent panel runs the real opencode or claude TUI on the server, from the code folder. Tap the session's name in the header for the list of running sessions, each tagged CLAUDE or OPENCODE and named by the session itself (claude's conversation summary, opencode's session title). Tap one to switch to it; **+ claude** and **+ opencode** start another beside them, and **close this** ends the one you're in. `/new` inside a session still starts a fresh conversation in place. Tap the screen to type, and swipe up or down to scroll it.
+The Agent panel runs the real opencode or claude TUI on the server, from the code folder. The **CLAUDE** and **OPENCODE** tags in the header switch between the two agents, back to the session of each you looked at last. Tap the session's name for the list of running sessions, each tagged CLAUDE or OPENCODE and named by the session itself (claude's conversation summary, opencode's session title). Tap one to switch to it; **+ claude** and **+ opencode** start another beside them, and **close this** ends the one you're in. `/new` inside a session still starts a fresh conversation in place. Tap the screen to type, and swipe up or down to scroll it.
 
 ```
 esc  ctrl  tab  ↑  ↓  ←  →  ↵  clr  home  end  sel  copy  paste  img  nl  /  @  !  C-x  C-p  C-c  pgup  pgdn
@@ -240,12 +240,14 @@ The header has **A-** and **A+** for text size, a restart button, and **editor**
 
 ## Panels
 
+- **Open files:** tap the file name in the top bar for the list of open files. Tap one to switch, **✕** to close it (a file with unsaved changes asks "discard?" first), **browse files** for the Files panel.
 - **Files and Git** (from the left): close with **✕** or by tapping the dimmed editor.
   - Files: on an open folder, **+** names a new file there and the upload button next to it sends files from the phone into that folder (an existing name gets `-1`, `-2`… instead of being overwritten).
   - At the bottom, one line of code stats for the folder you last opened (or the open file's): the top languages, the file count and what a team would cost. Tap it for the full block, as helide's file tree shows it: lines per language, the team estimate (COCOMO) and the model estimate (LOCOMO), from `scc`.
   - The search box finds file **names** (fuzzy), or **text** inside files: matching lines grouped by file, in the current repo or (tap the repo name) all of them, regex with smart case like helide's `space /`. Tap a line to open the file there.
   - Images (png, jpg, gif, webp, svg…) open in a viewer instead of as text. Tap the picture to switch between fitting the screen and its real size.
-  - Git: tap a commit in the history for its message, author and changed files; tap a file for its diff in that commit.
+  - Git: tap a commit in the history for its author, message and changed files; tap a file for its diff in that commit. The latest commit has **undo** while it isn't pushed: it goes, its changes stay staged.
+  - **amend last** by the commit message folds the staged changes into the last commit, and the message too if you typed one.
   - Git: pick the repo at the top, tap a changed file to see its changes as hunks, and **stage** or **unstage** each hunk on its own (the toggle on the row stages the whole file). Under them, **discard changes** takes two taps; a copy of the file goes to `.hxgo-trash/` first.
   - Tap the branch name for the branch list: tap one to switch to it (a remote one becomes a local branch), or type a name to make a new branch from here. A first push sets the branch's upstream.
   - **stash** next to the changes puts every change away, untracked files included; the stashed row above them has **pop** to bring it back.
