@@ -8,12 +8,8 @@ import { api, rsock } from './api.js'
 import { app } from './app.svelte.js'
 import { ui } from './ui.svelte.js'
 import { copyText, pasteText } from './clip.js'
+import { TERM, current } from './theme.js'
 
-const THEME = {
-  background: '#1D0912', foreground: '#F1D1D9', cursor: '#D392A7', cursorAccent: '#1D0912', selectionBackground: '#72314A',
-  black: '#2A0E1A', red: '#F2879F', green: '#9CC4A8', yellow: '#E6B47A', blue: '#B99AD6', magenta: '#D392A7', cyan: '#8FC9C4', white: '#F1D1D9',
-  brightBlack: '#8F6172', brightRed: '#F7A3B6', brightGreen: '#B5D8BF', brightYellow: '#F0CB9A', brightBlue: '#CDB5E6', brightMagenta: '#E8B4C6', brightCyan: '#AEDCD7', brightWhite: '#FFF3F6',
-}
 const KEYS = { Backspace: '\x7f', Enter: '\r', Tab: '\t', Escape: '\x1b', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~' }
 
 /** Output lines kept per finished command block. */
@@ -92,7 +88,7 @@ class Term {
   }
 
   create() {
-    const t = new Terminal({ fontSize: this.fontSize, lineHeight: 1.15, fontFamily: "'hx mono', monospace", theme: THEME, scrollback: 5000,
+    const t = new Terminal({ fontSize: this.fontSize, lineHeight: 1.15, fontFamily: "'hx mono', monospace", theme: TERM[current()], scrollback: 5000,
       allowProposedApi: true, cursorStyle: 'bar', cursorBlink: false, convertEol: false, drawBoldTextInBrightColors: false })
     const fit = new FitAddon()
     t.loadAddon(fit)

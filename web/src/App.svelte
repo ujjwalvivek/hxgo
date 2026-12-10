@@ -4,6 +4,7 @@
   import { app } from './lib/app.svelte.js'
   import { term, agentTerm, screen } from './lib/term.svelte.js'
   import { ui } from './lib/ui.svelte.js'
+  import { setTheme, TERM } from './lib/theme.js'
   import { tick, wireHaptics, setHaptics } from './lib/haptics.js'
   import { attach, focusKeyboard, blurKeyboard, setSink, getSink, keyboardFocused } from './lib/keyboard.js'
   import TopBar from './components/TopBar.svelte'
@@ -97,6 +98,7 @@
     if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.4) { tick(); editor.cycleBuffer(dx < 0 ? 1 : -1) }
   }
   $effect(() => setHaptics(ui.haptics))
+  $effect(() => { const t = setTheme(ui.theme); for (const x of [term, agentTerm]) if (x.term) x.term.options.theme = TERM[t] })
   function codeTap() { if (mode === 'insert' && !app.sheet && !keyboardFocused()) focusKeyboard(editorSink) }
 
   let toastShown = $state(null)
@@ -133,7 +135,7 @@
   </div>
   <!-- the same band under every view: room for the home-indicator swipe, so keys never sit on the
        screen edge where iOS swallows the first tap. Hidden while the keyboard is up. -->
-  {#if !vh}<footer class="foot" data-testid="foot" aria-hidden="true"><img src="/wordmark/wordmark-dark.svg" alt="" height="12"></footer>{/if}
+  {#if !vh}<footer class="foot" data-testid="foot" aria-hidden="true"><img src="/wordmark/{ui.theme}.svg" alt="" height="12"></footer>{/if}
 </div>
 
 <style>

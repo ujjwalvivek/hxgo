@@ -13,8 +13,8 @@
 
 {#if !gone}
   <div class="splash" class:out={ready}>
-    <img class="icon" src="/icons/icon.svg" alt="" width="64" height="64">
-    <img class="word" src="/wordmark/wordmark-text-dark.svg" alt="hxgo" width="120">
+    <img class="icon" src="/icons/mark-{ui.theme}.svg" alt="" width="64" height="64">
+    <img class="word" src="/wordmark/{ui.theme}.svg" alt="hxgo" width="120">
     <div class="tag">modal editor, on the go</div>
     <div class="st" class:bad={failed}>
       {#if failed}{app.issue || 'server not reachable'} · <button onclick={() => { app.loadProjects(); editor.sock?.reconnect() }}>retry</button>

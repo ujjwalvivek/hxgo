@@ -1,14 +1,27 @@
-/* hxgo theme: cat rose palette (hxgo-assets/theme.css). Square corners, no shadows, no gradients. */
+/* hxgo themes: paper (default) and rose, picked with data-theme on <html>. Square corners, no shadows, no gradients. */
 @font-face { font-family: 'hx mono'; src: url('/fonts/JetBrainsMonoNerdFontMono-Regular.woff2') format('woff2'); font-weight: 400; font-display: block; }
 @font-face { font-family: 'hx mono'; src: url('/fonts/JetBrainsMonoNerdFontMono-SemiBold.woff2') format('woff2'); font-weight: 600 700; font-display: block; }
+/* paper: helide-web's theme (helide-web/themes/gen.py), the main one. */
 :root {
+  --hx-font: 'hx mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, monospace;
+  --key-h: 36px; --btn-h: 30px; --row-h: 26px; --gap: 2px;
+  --hx-night: #ece5d7; --hx-bg: #f8f1e3; --hx-surface: #fcf8f0; --hx-panel: #e6dfd2; --hx-border: #c1b7a9;
+  --hx-plum: #dcbaaa; --hx-accent-dk: #7d2f1e; --hx-rose: #c99684; --hx-muted: #6f665a; --hx-accent: #9a3b26;
+  --hx-fg: #2b2620; --hx-add: #3f7a2a; --hx-del: #b3261e; --hx-warn: #8a6200; --hx-err: #b3261e;
+  --hx-dim: #9c9183; --hx-scrim: rgba(43, 38, 32, .28); --hx-ink: #f8f1e3; --hx-out: #3c352d;
+  --f-orange: #a8521f; --f-yellow: #8a6200; --f-blue: #2f5f8a; --f-teal: #2f7a72; --f-amber: #9a6a10; --f-purple: #6d4a8f; --f-green: #3f7a2a;
+  --s-keyword: #9a3b26; --s-string: #4f7a3a; --s-comment: #9c9183; --s-function: #4f7a3a; --s-type: #9a3b26;
+  --s-number: #2f5f8a; --s-constant: #2f5f8a; --s-builtin: #2f5f8a; --s-variable: #2b2620; --s-property: #9a3b26;
+  --s-punctuation: #6f665a; --s-operator: #2f5f8a; --s-attribute: #9a3b26; --s-tag: #2f5f8a; --s-macro: #4f7a3a;
+  --s-namespace: #2f5f8a; --s-label: #2f5f8a; --s-escape: #4f7a3a; --s-special: #2f5f8a; --s-error: #b3261e;
+}
+/* rose: the colours hxgo started with, sampled from the cat rose wallpaper. */
+:root[data-theme=rose] {
   --hx-night: #1D0912; --hx-bg: #2A0E1A; --hx-surface: #391423; --hx-panel: #471B2C; --hx-border: #582337;
   --hx-plum: #72314A; --hx-accent-dk: #843D57; --hx-rose: #964A65; --hx-muted: #BE728C; --hx-accent: #D392A7;
   --hx-fg: #F1D1D9; --hx-add: #9CC4A8; --hx-del: #D392A7; --hx-warn: #E6B47A; --hx-err: #F2879F;
-  --hx-dim: #8F6172; --hx-scrim: rgba(29, 9, 18, .62);
-  --hx-font: 'hx mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, monospace;
-  --key-h: 36px; --btn-h: 30px; --row-h: 26px; --gap: 2px;
-  /* syntax */
+  --hx-dim: #8F6172; --hx-scrim: rgba(29, 9, 18, .62); --hx-ink: #1D0912; --hx-out: #D9B6C1;
+  --f-orange: #E8A07E; --f-yellow: #E6C77A; --f-blue: #9CB8D8; --f-teal: #8FC9C4; --f-amber: #E6B47A; --f-purple: #B99AD6; --f-green: #9CC4A8;
   --s-keyword: #D392A7; --s-string: #9CC4A8; --s-comment: #A26C80; --s-function: #F3BACB; --s-type: #E8C39E;
   --s-number: #F0A58F; --s-constant: #F0A58F; --s-builtin: #F0A58F; --s-variable: #F1D1D9; --s-property: #E7C6CF;
   --s-punctuation: #BE728C; --s-operator: #D392A7; --s-attribute: #BE728C; --s-tag: #D392A7; --s-macro: #EBA3C2;
@@ -29,9 +42,9 @@ button:active { background-color: var(--hx-plum); }
 ::-webkit-scrollbar-thumb { background: var(--hx-plum); }
 ::-webkit-scrollbar-thumb:active { background: var(--hx-accent); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-/* colour rules: rose accent = interactive emphasis; --m only in the statusline mode block;
+/* colour rules: accent = interactive emphasis; --m only in the statusline mode block;
    green / red / amber only mean added-ok / removed-failed / pending-warning */
-:root { --m: var(--hx-accent); --ink: var(--hx-night); }
+:root { --m: var(--hx-accent); --ink: var(--hx-ink); }
 .app[data-mode=insert] { --m: var(--hx-add); }
 .app[data-mode=select] { --m: var(--hx-warn); }
 /* keys: flat slabs on the night ground, 2px gutters do the drawing */

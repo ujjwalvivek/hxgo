@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-dark.svg">
-    <img src="docs/media/wordmark-light.svg" alt="hxgo" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="media/svg/hxgo-wordmark-dark.svg">
+    <img src="media/svg/hxgo-wordmark.svg" alt="hxgo" width="360">
   </picture>
 </p>
 

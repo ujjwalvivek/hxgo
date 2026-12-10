@@ -37,6 +37,7 @@
     ['page up', 'C-b', run('page_up')], ['page down', 'C-f', run('page_down')], ['half page up', 'C-u', run('half_page_up')], ['half page down', 'C-d', run('half_page_down')],
     ['next buffer', 'swipe left', () => editor.cycleBuffer(1)], ['previous buffer', 'swipe right', () => editor.cycleBuffer(-1)],
     ['toggle haptics', '', () => { ui.haptics = !ui.haptics; editor.msg = { level: 'info', text: `haptics ${ui.haptics ? 'on' : 'off'}`, at: Date.now() } }],
+    ['toggle theme (paper, rose)', '', () => { ui.theme = ui.theme === 'rose' ? 'paper' : 'rose'; editor.msg = { level: 'info', text: `theme ${ui.theme}`, at: Date.now() } }],
     ['hover docs', '', () => editor.cmd('hover')], ['goto definition', 'gd', run('goto_definition')],
     ['reload file', ':reload', () => editor.command('reload')], ['close buffer', ':bc', () => editor.command('bc')],
   ]

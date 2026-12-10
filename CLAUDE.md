@@ -34,7 +34,7 @@ Design mockup (6 screens): https://claude.ai/artifact/X4E4amv3ZHUtw9zroS6kY1
     - Git: branch with ahead/behind counts, Fetch, changed files with +/− counts and a stage toggle, commit message, Commit, Push, recent commits.
   - **Terminal (full screen, from the bottom):** each command collapses into a block with ✓ or ✗; long output stays folded; tapping an error line opens the file. Below that are command chips and the prompt, then an Esc/Ctrl/Tab/↑/↓/|/~ row and the native keyboard. Command blocks come from pwsh OSC 133 prompt marks.
   - **Agent (full screen, from the right):** a thin opencode client, with the prompt above the native keyboard.
-- **Theme:** pastel rose (bg #FBEFF1, surface #FFF7F8, pad #F4DDE2, border #E8C6CE, ink #3A2A30, accent #B23A62, terminal #3A2A30). Font: JetBrains Mono.
+- **Theme:** paper (helide-web's colours) is the default; rose (the dark palette hxgo started with) can be switched on. Media come from media/build.py. Font: JetBrains Mono.
 - Small UX calls like these are Claude's to make on its own.
 
 ## Phases

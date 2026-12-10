@@ -1,13 +1,13 @@
 {
   "name": "hxgo",
   "short_name": "hxgo",
-  "description": "Helix-style modal code editor for your phone, served from your PC.",
+  "description": "Helix-style modal code editor for your phone, served from your home server.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#2A0E1A",
-  "theme_color": "#2A0E1A",
+  "background_color": "#f8f1e3",
+  "theme_color": "#f8f1e3",
   "icons": [
     {
       "src": "/icons/icon-192.png",

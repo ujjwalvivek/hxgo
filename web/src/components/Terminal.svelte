@@ -143,7 +143,7 @@
   .cmd { font-weight: 600; display: flex; align-items: center; gap: 3px; } .cmd :global(.pc) { width: 10px; height: 10px; color: var(--hx-accent); }
   .ok, .no, .run { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 10px; }
   .ok { color: var(--hx-add); } .no { color: var(--hx-err); font-weight: 600; } .run { color: var(--hx-warn); }
-  .out { margin: 0; padding: 2px 6px 2px; font: inherit; line-height: 15px; color: #D9B6C1; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; min-width: 0; }
+  .out { margin: 0; padding: 2px 6px 2px; font: inherit; line-height: 15px; color: var(--hx-out); white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; min-width: 0; }
   .fold { text-align: left; padding: 0 6px 2px; color: var(--hx-muted); font-size: 10px; }
   .ref { display: flex; align-items: center; gap: 5px; text-align: left; padding: 2px 6px 3px; color: var(--hx-accent); overflow-wrap: anywhere; }
   .ref .go { margin-left: auto; padding: 0 6px; font-size: 10px; color: var(--ink); background: var(--hx-accent); }

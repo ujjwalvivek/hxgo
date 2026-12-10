@@ -122,27 +122,27 @@ Paths are checked on the server too: nothing outside the projects root can be re
 
 ## Design rules
 
-The theme is **cat rose**, sampled from the wallpaper. Its tokens are in `web/src/app.css` and the asset set in [`hxgo-assets/`](hxgo-assets/).
+There are two themes. **paper** is the default, the same colours as helide-web, so hxgo and the iPad look like one product. **rose** is the dark palette hxgo started with. Switch with "toggle theme" in the quick switcher; the choice is saved on the server with the rest of the UI state. The tokens are in `web/src/app.css` (paper under `:root`, rose under `:root[data-theme=rose]`), the terminal palettes in `web/src/lib/theme.js`, and the icons, wordmark and launch screens come from [`media/build.py`](../media/).
 
 - **Square.** Every corner is square, enforced globally. No shadows and no gradients.
-- **One accent.** The rose `#D392A7` marks what you can act on: the right-hand keys, the active tab, and a save button with unsaved changes.
-- **Mode colour stays in the mode block.** `NOR` is rose, `INS` green and `SEL` amber. Only the block in the status line changes colour.
+- **One accent.** The accent (paper `#9a3b26`, rose `#D392A7`) marks what you can act on: the right-hand keys, the active tab, and a save button with unsaved changes.
+- **Mode colour stays in the mode block.** `NOR` is the accent, `INS` green and `SEL` amber. Only the block in the status line changes colour.
 - **Semantic colours mean one thing.** Green means added or passed, red means removed or failed, and amber means pending or a warning.
 - **Flat keys.** Keys are flat slabs on the night background, and 2px gaps draw the grid. Each keycap shows the key at top left and what it does at bottom right.
 - **One font.** JetBrains Mono Nerd Font, with ligatures off.
 - **No emoji.** Icons are a small SVG set drawn on the same grid.
 - **Taps first.** The only gestures are the buffer swipe and the agent scroll, and nothing depends on a long press.
 
-| Token | Hex | Use |
-|---|---|---|
-| night | `#1D0912` | pad and key row background |
-| bg | `#2A0E1A` | editor background, splash |
-| surface | `#391423` | left-hand keys |
-| panel | `#471B2C` | right-hand keys, current line |
-| border | `#582337` | dividers |
-| muted | `#BE728C` | labels |
-| accent | `#D392A7` | interactive emphasis, normal mode |
-| fg | `#F1D1D9` | text |
-| add | `#9CC4A8` | added, passed, insert mode |
-| warn | `#E6B47A` | pending, warnings |
-| err | `#F2879F` | errors |
+| Token | paper | rose | Use |
+|---|---|---|---|
+| night | `#ece5d7` | `#1D0912` | pad, key row and terminal background |
+| bg | `#f8f1e3` | `#2A0E1A` | editor background, splash |
+| surface | `#fcf8f0` | `#391423` | left-hand keys |
+| panel | `#e6dfd2` | `#471B2C` | right-hand keys, current line |
+| border | `#c1b7a9` | `#582337` | dividers |
+| muted | `#6f665a` | `#BE728C` | labels |
+| accent | `#9a3b26` | `#D392A7` | interactive emphasis, normal mode |
+| fg | `#2b2620` | `#F1D1D9` | text |
+| add | `#3f7a2a` | `#9CC4A8` | added, passed, insert mode |
+| warn | `#8a6200` | `#E6B47A` | pending, warnings |
+| err | `#b3261e` | `#F2879F` | errors |

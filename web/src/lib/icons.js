@@ -50,19 +50,19 @@ export const ICONS = {
 }
 
 const EXT = {
-  rs: ['code', '#E8A07E'], js: ['code', '#E6C77A'], mjs: ['code', '#E6C77A'], cjs: ['code', '#E6C77A'], ts: ['code', '#9CB8D8'], tsx: ['code', '#9CB8D8'],
-  jsx: ['code', '#E6C77A'], py: ['code', '#9CB8D8'], go: ['code', '#8FC9C4'], zig: ['code', '#E6B47A'], svelte: ['code', '#E8A07E'],
-  c: ['code', '#9CB8D8'], h: ['code', '#B99AD6'], java: ['code', '#E8A07E'], html: ['code', '#E8A07E'], css: ['code', '#9CB8D8'],
-  ps1: ['code', '#9CB8D8'], sh: ['code', '#9CC4A8'],
-  md: ['doc', '#D392A7'], txt: ['doc', '#BE728C'],
-  json: ['conf', '#E6C77A'], toml: ['conf', '#BE728C'], yaml: ['conf', '#BE728C'], yml: ['conf', '#BE728C'], lock: ['conf', '#8F6172'],
-  png: ['img', '#B99AD6'], jpg: ['img', '#B99AD6'], svg: ['img', '#E6B47A'], webp: ['img', '#B99AD6'],
+  rs: ['code', 'var(--f-orange)'], js: ['code', 'var(--f-yellow)'], mjs: ['code', 'var(--f-yellow)'], cjs: ['code', 'var(--f-yellow)'], ts: ['code', 'var(--f-blue)'], tsx: ['code', 'var(--f-blue)'],
+  jsx: ['code', 'var(--f-yellow)'], py: ['code', 'var(--f-blue)'], go: ['code', 'var(--f-teal)'], zig: ['code', 'var(--f-amber)'], svelte: ['code', 'var(--f-orange)'],
+  c: ['code', 'var(--f-blue)'], h: ['code', 'var(--f-purple)'], java: ['code', 'var(--f-orange)'], html: ['code', 'var(--f-orange)'], css: ['code', 'var(--f-blue)'],
+  ps1: ['code', 'var(--f-blue)'], sh: ['code', 'var(--f-green)'],
+  md: ['doc', 'var(--hx-accent)'], txt: ['doc', 'var(--hx-muted)'],
+  json: ['conf', 'var(--f-yellow)'], toml: ['conf', 'var(--hx-muted)'], yaml: ['conf', 'var(--hx-muted)'], yml: ['conf', 'var(--hx-muted)'], lock: ['conf', 'var(--hx-dim)'],
+  png: ['img', 'var(--f-purple)'], jpg: ['img', 'var(--f-purple)'], svg: ['img', 'var(--f-amber)'], webp: ['img', 'var(--f-purple)'],
 }
-const NAMES = { '.gitignore': ['conf', '#E8A07E'], 'cargo.lock': ['conf', '#8F6172'], 'package-lock.json': ['conf', '#8F6172'], license: ['doc', '#E6C77A'], dockerfile: ['conf', '#9CB8D8'] }
+const NAMES = { '.gitignore': ['conf', 'var(--f-orange)'], 'cargo.lock': ['conf', 'var(--hx-dim)'], 'package-lock.json': ['conf', 'var(--hx-dim)'], license: ['doc', 'var(--f-yellow)'], dockerfile: ['conf', 'var(--f-blue)'] }
 /** [icon name, color] for a file name */
 export function fileIcon(name = '') {
   const n = name.toLowerCase()
   if (NAMES[n]) return NAMES[n]
   const ext = n.includes('.') ? n.split('.').pop() : ''
-  return EXT[ext] || ['file', '#BE728C']
+  return EXT[ext] || ['file', 'var(--hx-muted)']
 }
