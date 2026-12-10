@@ -98,6 +98,7 @@
     if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.4) { tick(); editor.cycleBuffer(dx < 0 ? 1 : -1) }
   }
   $effect(() => setHaptics(ui.haptics))
+  $effect(() => agentTerm.useAgent(ui.agent))
   $effect(() => { const t = setTheme(ui.theme); for (const x of [term, agentTerm]) if (x.term) x.term.options.theme = TERM[t] })
   function codeTap() { if (mode === 'insert' && !app.sheet && !keyboardFocused()) focusKeyboard(editorSink) }
 

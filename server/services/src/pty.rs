@@ -1,5 +1,6 @@
 //! Persistent terminals under ConPTY (portable-pty), keyed by id, reattachable.
-//! `kind=pwsh` (default) is a pwsh shell with block marks; `kind=opencode` is the real opencode TUI
+//! `kind=pwsh` (default) is the shell with block marks: fish on Linux, pwsh on Windows (the wire
+//! name stays `pwsh`). `kind=opencode` and `kind=claude` are the real agent TUIs
 //! running in the projects root (the Agent panel).
 use crate::{
     util::{bad, ApiErr, ApiResult},
@@ -34,7 +35,14 @@ use tokio::sync::broadcast;
 /// Output kept per shell for replay on reattach.
 const REPLAY: usize = 1024 * 1024;
 const MAX_SHELLS: usize = 12;
+#[cfg(windows)]
 const PROFILE: &str = include_str!("pwsh-marks.ps1");
+#[cfg(windows)]
+const PROFILE_NAME: &str = "hxgo-profile.ps1";
+#[cfg(not(windows))]
+const PROFILE: &str = include_str!("fish-marks.fish");
+#[cfg(not(windows))]
+const PROFILE_NAME: &str = "hxgo-profile.fish";
 /// Back to the main screen with mouse reporting, bracketed paste and hidden cursor undone.
 const RESET_MODES: &[u8] = b"\x1b[?1049l\x1b[?1047l\x1b[?47l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1l\x1b[?25h";
 
@@ -55,6 +63,29 @@ enum Out {
 pub enum Kind {
     Pwsh,
     Opencode,
+    Claude,
+}
+
+impl Kind {
+    /// An agent's full-screen TUI rather than the shell.
+    fn tui(self) -> bool {
+        self != Kind::Pwsh
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Pwsh => "pwsh",
+            Kind::Opencode => "opencode",
+            Kind::Claude => "claude",
+        }
+    }
+    fn parse(s: &str) -> Option<Kind> {
+        match s {
+            "" | "pwsh" => Some(Kind::Pwsh),
+            "opencode" => Some(Kind::Opencode),
+            "claude" => Some(Kind::Claude),
+            _ => None,
+        }
+    }
 }
 
 pub struct Shell {
@@ -162,11 +193,11 @@ pub struct Shells {
 impl Shells {
     pub fn new(ctx: Ctx, data: &std::path::Path) -> Self {
         // Under the runtime dir (review: not %TEMP%), falling back to temp if that's read-only.
-        let mut profile = ctx.cfg.runtime.join("hxgo-profile.ps1");
+        let mut profile = ctx.cfg.runtime.join(PROFILE_NAME);
         if std::fs::create_dir_all(&ctx.cfg.runtime).and_then(|_| std::fs::write(&profile, PROFILE)).is_err() {
-            profile = std::env::temp_dir().join("hxgo-profile.ps1");
+            profile = std::env::temp_dir().join(PROFILE_NAME);
             if let Err(e) = std::fs::write(&profile, PROFILE) {
-                tracing::error!("cannot write pwsh profile: {e}");
+                tracing::error!("cannot write the shell profile: {e}");
             }
         }
         let dir = data.join("terminals");
@@ -185,13 +216,10 @@ impl Shells {
             if !valid_id(&t.id) {
                 continue;
             }
-            let kind = if t.kind == "opencode" { Kind::Opencode } else { Kind::Pwsh };
+            let kind = Kind::parse(&t.kind).unwrap_or(Kind::Pwsh);
             let cwd = (t.cwd.is_dir() && inside_root(&self.ctx.cfg.root, &t.cwd)).then_some(t.cwd.clone());
-            // A TUI's old output is only a pile of screen redraws: opencode starts clean.
-            let mut old = match kind {
-                Kind::Pwsh => std::fs::read(self.dir.join(format!("{}.log", t.id))).unwrap_or_default(),
-                Kind::Opencode => Vec::new(),
-            };
+            // A TUI's old output is only a pile of screen redraws: an agent starts clean.
+            let mut old = if kind.tui() { Vec::new() } else { std::fs::read(self.dir.join(format!("{}.log", t.id))).unwrap_or_default() };
             if !old.is_empty() {
                 // leave whatever screen and modes the old output ended in before the marker
                 old.extend_from_slice(RESET_MODES);
@@ -232,7 +260,7 @@ impl Shells {
             .iter()
             .map(|s| Saved {
                 id: s.id.clone(),
-                kind: if s.kind == Kind::Opencode { "opencode".into() } else { "pwsh".into() },
+                kind: s.kind.name().into(),
                 project: s.project.clone(),
                 cwd: s.cwd.lock().unwrap().clone(),
             })
@@ -273,7 +301,7 @@ impl Shells {
     fn spawn(&self, id: &str, project: Option<String>, kind: Kind, cwd_at: Option<PathBuf>, preload: Vec<u8>) -> anyhow::Result<Arc<Shell>> {
         let (project, cwd) = match kind {
             // opencode always works in the projects root; the user names subfolders in the prompt.
-            Kind::Opencode => (None, self.ctx.cfg.root.clone()),
+            Kind::Opencode | Kind::Claude => (None, self.ctx.cfg.root.clone()),
             Kind::Pwsh => {
                 let cwd = cwd_at
                     .or_else(|| project.as_deref().and_then(|p| self.ctx.project_dir(p)))
@@ -283,16 +311,21 @@ impl Shells {
         };
         let mut cmd = match kind {
             Kind::Pwsh => {
-                let exe = std::env::var("HXGO_SHELL").unwrap_or_else(|_| if cfg!(windows) { "pwsh.exe".into() } else { "pwsh".into() });
+                let exe = std::env::var("HXGO_SHELL").unwrap_or_else(|_| if cfg!(windows) { "pwsh.exe".into() } else { "fish".into() });
                 let mut cmd = CommandBuilder::new(&exe);
-                if exe.to_ascii_lowercase().contains("pwsh") || exe.to_ascii_lowercase().contains("powershell") {
+                let lower = exe.to_ascii_lowercase();
+                if lower.contains("pwsh") || lower.contains("powershell") {
                     let prof = self.profile.to_string_lossy().replace('\'', "''");
                     cmd.args(["-NoLogo", "-NoExit", "-Command", &format!(". '{prof}'")]);
+                } else if lower.ends_with("fish") {
+                    let prof = self.profile.to_string_lossy().replace('\'', "\\'");
+                    cmd.args(["-i", "-C", &format!("source '{prof}'")]);
                 }
                 cmd
             }
-            Kind::Opencode => {
-                let exe = find_opencode().ok_or_else(|| anyhow::anyhow!("opencode not found (install it or set HXGO_OPENCODE)"))?;
+            Kind::Opencode | Kind::Claude => {
+                let name = kind.name();
+                let exe = find_agent(name).ok_or_else(|| anyhow::anyhow!("{name} not found (install it or set HXGO_{})", name.to_ascii_uppercase()))?;
                 let ext = exe.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
                 if ext == "cmd" || ext == "bat" {
                     let mut c = CommandBuilder::new("cmd.exe");
@@ -317,8 +350,8 @@ impl Shells {
         let writer = pty.master.take_writer()?;
         let (tx, _) = broadcast::channel(1024);
         let title = match kind {
-            Kind::Pwsh => format!("pwsh · {}", project.as_deref().unwrap_or("~")),
-            Kind::Opencode => "opencode".to_string(),
+            Kind::Pwsh => format!("{} · {}", shell_name(), project.as_deref().unwrap_or("~")),
+            _ => kind.name().to_string(),
         };
         let sh = Arc::new(Shell {
             id: id.to_string(),
@@ -399,7 +432,7 @@ impl Shell {
         if client && self.attached.swap(true, Ordering::SeqCst) {
             // A TUI is reattached as a blank screen in its current modes; the client's resize then
             // makes it redraw (see `pump`). Replaying megabytes of old redraws garbled the screen.
-            if self.kind == Kind::Opencode {
+            if self.kind.tui() {
                 return (self.modes.lock().unwrap().restore(), rx);
             }
             (strip_queries(&data), rx)
@@ -410,7 +443,7 @@ impl Shell {
 
     /// Whether `attach(true)` would hand a reattaching TUI a blank screen it must redraw.
     fn redraws_on_attach(&self) -> bool {
-        self.kind == Kind::Opencode && self.attached.load(Ordering::SeqCst)
+        self.kind.tui() && self.attached.load(Ordering::SeqCst)
     }
 
     fn write(&self, data: &[u8]) {
@@ -466,9 +499,17 @@ fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// HXGO_OPENCODE, else `opencode` on PATH (with Windows extensions), else ~/.bun/bin or ~/.opencode/bin.
-fn find_opencode() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("HXGO_OPENCODE") {
+/// The shell's name for terminal titles: fish, pwsh, bash...
+fn shell_name() -> String {
+    let exe = std::env::var("HXGO_SHELL").unwrap_or_else(|_| if cfg!(windows) { "pwsh".into() } else { "fish".into() });
+    let base = exe.rsplit(['/', '\\']).next().unwrap_or(&exe).to_string();
+    base.strip_suffix(".exe").map(str::to_string).unwrap_or(base)
+}
+
+/// An agent program (opencode, claude): HXGO_<NAME>, else on PATH (with Windows extensions),
+/// else ~/.local/bin, ~/.bun/bin or ~/.opencode/bin.
+fn find_agent(name: &str) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(format!("HXGO_{}", name.to_ascii_uppercase())) {
         return Some(PathBuf::from(p));
     }
     let exts: Vec<String> = if cfg!(windows) {
@@ -479,10 +520,11 @@ fn find_opencode() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     if let Some(h) = home {
+        dirs.push(h.join(".local").join("bin"));
         dirs.push(h.join(".bun").join("bin"));
         dirs.push(h.join(".opencode").join("bin"));
     }
-    dirs.iter().flat_map(|d| exts.iter().map(move |e| d.join(format!("opencode{e}")))).find(|p| p.is_file())
+    dirs.iter().flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}")))).find(|p| p.is_file())
 }
 
 fn valid_id(id: &str) -> bool {
@@ -501,10 +543,9 @@ async fn ws(State(s): State<S>, Query(q): Query<PtyQ>, h: axum::http::HeaderMap,
     if !valid_id(&q.id) {
         return bad("shell id: 1-32 of [A-Za-z0-9_-]").into_response();
     }
-    let kind = match q.kind.as_deref() {
-        None | Some("") | Some("pwsh") => Kind::Pwsh,
-        Some("opencode") => Kind::Opencode,
-        Some(k) => return bad(format!("unknown terminal kind {k:?} (pwsh | opencode)")).into_response(),
+    let kind = match Kind::parse(q.kind.as_deref().unwrap_or("")) {
+        Some(k) => k,
+        None => return bad(format!("unknown terminal kind {:?} (pwsh | opencode | claude)", q.kind.unwrap_or_default())).into_response(),
     };
     let project = q.project.filter(|p| !p.is_empty());
     if let Some(p) = &project {
@@ -612,7 +653,7 @@ async fn pump(sh: Arc<Shell>, mut sock: WebSocket, client: Option<String>) {
                                 }
                                 hold = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(250));
                             }
-                            if c.redraw && sh.kind == Kind::Opencode && settle.is_none() {
+                            if c.redraw && sh.kind.tui() && settle.is_none() {
                                 if let Some((cols, rows)) = size {
                                     let blank = sh.modes.lock().unwrap().restore();
                                     if sock.send(Message::Binary(blank.into())).await.is_err() { break }
@@ -663,7 +704,7 @@ async fn list(State(s): State<S>) -> Json<Value> {
     let map = s.shells.map.lock().unwrap();
     let mut v: Vec<Value> = map
         .values()
-        .map(|sh| json!({ "id": sh.id, "kind": if sh.kind == Kind::Opencode { "opencode" } else { "pwsh" }, "project": sh.project, "title": sh.title, "alive": sh.alive.load(Ordering::SeqCst) }))
+        .map(|sh| json!({ "id": sh.id, "kind": sh.kind.name(), "project": sh.project, "title": sh.title, "alive": sh.alive.load(Ordering::SeqCst) }))
         .collect();
     v.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Json(Value::Array(v))

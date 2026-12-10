@@ -21,7 +21,8 @@ const unesc = (s) => s.replace(/\\(\\|x([0-9a-fA-F]{2}))/g, (_, a, h) => (h ? St
 class Term {
   shells = $state.raw([])
   id = $state('1')
-  kind = 'pwsh'             // 'pwsh' | 'opencode' (the agent tab: one fixed pty running the opencode TUI)
+  agentKind = $state('opencode')
+  kind = 'pwsh'             // 'pwsh' (the shell: fish on Linux) | 'opencode' | 'claude' (the agent tab's TUI)
   fontSize = $state(11)
   blocks = $state.raw([])
   tick = $state(0)          // bumps after xterm parsed output (drives re-render)
@@ -131,7 +132,10 @@ class Term {
     const last = this.blocks.at(-1)
     if (kind === 'A') { if (last && last.exit == null && last.start) this.finish(last, null) }
     else if (kind === 'C') {
-      const cmd = this.pendingCmd ?? ''
+      // pwsh sends the command line as 633;E before C; fish 4 puts it in C itself (cmdline_url=)
+      const url = /;cmdline_url=([^;]*)/.exec(d)
+      let cmd = this.pendingCmd ?? ''
+      if (!cmd && url) try { cmd = decodeURIComponent(url[1]) } catch { cmd = url[1] }
       this.pendingCmd = null
       // clear / cls wipe the screen and its scrollback: start the block list over too
       if (/^\s*(clear|cls|clear-host)\s*$/i.test(cmd)) { this.blocks = []; this.remember(cmd.trim()); return }
@@ -223,6 +227,15 @@ class Term {
   }
   async loadShells() { try { const r = await api('/api/shells'); this.shells = (Array.isArray(r) ? r : r.shells || []).filter((s) => (s.kind || 'pwsh') === 'pwsh' && s.id !== 'agent') } catch {} }
   switchTo(id) { this.id = String(id); this.connect() }
+  /** Agent tab: show opencode or claude. Each keeps its own pty on the server (ids agent, claude). */
+  useAgent(kind) {
+    kind = kind === 'claude' ? 'claude' : 'opencode'
+    if (kind === this.kind) return
+    this.kind = kind; this.id = kind === 'claude' ? 'claude' : 'agent'; this.agentKind = kind
+    if (this.started) this.connect()
+  }
+  /** the shell's name from its title ("fish · notes-cli"), for labels */
+  shellName() { return (this.shells.find((s) => s.title)?.title || 'shell').split(' · ')[0] }
   newShell() {
     const n = Math.max(0, ...this.shells.map((s) => Number(s.id) || 0), Number(this.id) || 0) + 1
     this.switchTo(n)

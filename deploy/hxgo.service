@@ -1,0 +1,11 @@
+[Unit]
+Description=hxgo, helide for the phone, served by tailscale serve on :8446
+After=network-online.target
+
+[Service]
+ExecStart=%h/Homelab/hxgo/run.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

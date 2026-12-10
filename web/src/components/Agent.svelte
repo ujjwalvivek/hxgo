@@ -7,6 +7,7 @@
   // opencode; swipes scroll (mouse wheel); "sel" turns swipes into a selection for "copy".
   import { agentTerm as t } from '../lib/term.svelte.js'
   import { app } from '../lib/app.svelte.js'
+  import { ui } from '../lib/ui.svelte.js'
   import { keep } from '../lib/keyboard.js'
   import Icon from './Icon.svelte'
   let { shown } = $props()
@@ -148,10 +149,10 @@
 
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
-    <span class="ttl"><Icon n="agent" class="acc" /><span class="ell">opencode <span class="dim">.devlogs</span></span>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
+    <span class="ttl"><Icon n="agent" class="acc" /><button class="who ell" data-testid="agent-switch" onclick={() => (ui.agent = t.agentKind === 'claude' ? 'opencode' : 'claude')} aria-label="Switch between opencode and claude">{t.agentKind} <span class="dim">⇄ {t.agentKind === 'claude' ? 'opencode' : 'claude'}</span></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
     <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A-</button>
     <button class="hb" data-testid="agent-zoom-in" onclick={() => t.zoom(1)} aria-label="Bigger text">A+</button>
-    <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart opencode"><Icon n="refresh" /></button>
+    <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart the agent"><Icon n="refresh" /></button>
     <button data-testid="agent-close" class="hb back" onclick={() => app.close()}><Icon n="left" />editor</button>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -170,6 +171,7 @@
   .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--hx-accent); }
   .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; }
   .ttl :global(.acc) { color: var(--hx-accent); }
+  .who { font: inherit; font-weight: 600; min-width: 0; text-align: left; } .who .dim { font-weight: 400; }
   .ttl .dim { font-weight: 400; } .sz { font-size: 10px; color: var(--hx-dim); font-weight: 400; }
   .warn { color: var(--hx-warn); font-weight: 400; }
   .hb { display: flex; align-items: center; gap: 4px; padding: 0 9px; color: var(--hx-muted); border-left: 1px solid var(--hx-border); flex-shrink: 0; }
