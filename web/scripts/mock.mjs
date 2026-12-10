@@ -217,6 +217,8 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/projects') return req.method === 'POST' ? (projects.unshift({ name: (await body(req)).name, git: true, modified: Date.now() }), json(res, projects[0])) : json(res, { root: ROOT, projects })
   if (p === '/api/repos') return json(res, { root: ROOT, repos: [{ name: 'notes-cli', branch: 'main', upstream: 'origin/main', ahead: 1, behind: 0, changes: git.files.length, modified: Date.now() }, { name: 'weather-bot', branch: 'dev', upstream: null, ahead: 0, behind: 2, changes: 0, modified: Date.now() - 9e6 }] })
   if (p === '/api/tree') return json(res, tree(q.project))
+  if (p === '/api/stats') return json(res, { langs: [{ name: 'Rust', code: 1284 }, { name: 'TOML', code: 31 }, { name: 'Markdown', code: 22 }], files: 9, code: 1337, bytes: 48210, cost: 38211, months: 3.1, people: 1.1, llmCost: 0.92, llmSeconds: 610, llmReviewHours: 0.21 })
+  if (p === '/api/git/hunks') return json(res, { unstaged: [], staged: [] })
   if (p === '/api/find') {
     const s = q.q.toLowerCase(), items = []
     for (const f of [...Object.keys(FILES), ...projects.map((x) => x.name)]) { const idx = []; let j = 0; for (let i = 0; i < f.length && j < s.length; i++) if (f[i].toLowerCase() === s[j]) { idx.push(i); j++ } if (j === s.length) items.push({ path: f, score: 100 - f.length, indices: idx }) }

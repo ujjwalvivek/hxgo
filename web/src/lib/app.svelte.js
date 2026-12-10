@@ -19,6 +19,7 @@ class App {
   gitRepo = $state('')          // repo picked in the Git tab ('' = current project)
   trees = $state({})            // project -> /api/tree reply, kept across panel opens
   image = $state(null)          // wire path of the image being viewed, or null
+  upload = $state(null)         // the upload sheet: {kind:'agent'} or {kind:'folder', dir}
   preview = $state(false)       // markdown preview of the current buffer is open
 
   onRegain = []                 // reloads to run after taking hxgo back from another device

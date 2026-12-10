@@ -40,7 +40,8 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 - Real Helix behaviour from `helix-core`: motions, multiple selections, text objects, undo and redo, tree-sitter highlighting for about 20 languages.
 - Language servers for Rust, TypeScript and JavaScript, Python, HTML, CSS, JSON, Zig and Markdown, with diagnostics, completion, hover docs and go to definition.
 - Git diff bars in the gutter, with diagnostics marked beside them.
-- Swipe sideways across the code to switch buffers. Every key gives a light haptic tick.
+- Swipe sideways across the code to switch buffers, or tap the file name for the list of open files. Every key gives a light haptic tick.
+- Markdown preview, images in a viewer with pinch-zoom, and helide's `:unwrapmd`.
 
 ## Get anywhere with `spc`
 
@@ -53,7 +54,7 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 <tr>
 <td><b>Quick switcher.</b> One fuzzy search over open buffers, files, repos and commands, ranked on the server.</td>
 <td><b>Key grid.</b> Every Helix command that doesn't fit on the pad, including text objects.</td>
-<td><b>Files.</b> Every repo in the code folder (the same one helide-web opens), with git markers and fuzzy find.</td>
+<td><b>Files.</b> Every repo in the code folder (the same one helide-web opens), with git markers, fuzzy find, search inside files, uploads from the phone and helide's code stats.</td>
 </tr>
 </table>
 
@@ -66,9 +67,9 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 <td width="33%"><img src="docs/media/agent.png" alt="opencode agent"></td>
 </tr>
 <tr>
-<td><b>Git.</b> Pick a repo, read the diff, stage, commit, push and pull.</td>
+<td><b>Git.</b> Pick a repo, stage hunk by hunk, commit or amend, push and pull, switch branches, stash, and open any commit.</td>
 <td><b>Terminal.</b> Persistent fish shells on the server. Each command folds into a block that passes or fails, and an error's <code>file:line</code> opens in the editor.</td>
-<td><b>Agent.</b> The real opencode or claude TUI, running in a terminal on the server, with keys for their shortcuts. Tap the name in the header to switch.</td>
+<td><b>Agent.</b> The real claude or opencode TUI, running on the server. Several sessions, named by themselves; paste or pick images straight into the prompt.</td>
 </tr>
 </table>
 

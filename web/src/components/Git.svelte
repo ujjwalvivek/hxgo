@@ -181,7 +181,7 @@
     <div class="graph">
       {#each g.log || [] as c, i}
         <!-- a div, not a button: iOS doesn't let a button grow with wrapped text -->
-        <div class="log" role="button" tabindex="0" data-testid="git-log-item" data-hash={c.hash} class:head={i === 0} class:open={cm?.short === c.hash} onclick={() => showCommit(c.hash)} onkeydown={(e) => e.key === 'Enter' && showCommit(c.hash)}><span class="node"></span><span class="hash">{c.hash.slice(0, 7)}</span> {c.subject} <span class="dim">{c.when}</span></div>
+        <div class="log" role="button" tabindex="0" data-testid="git-log-item" data-hash={c.hash} class:tip={i === 0} class:open={cm?.short === c.hash} onclick={() => showCommit(c.hash)} onkeydown={(e) => e.key === 'Enter' && showCommit(c.hash)}><span class="node"></span><span class="hash">{c.hash.slice(0, 7)}</span> {c.subject} <span class="dim">{c.when}</span></div>
         {#if cm?.short === c.hash}
           <div class="cd" data-testid="git-commit">
             {#if cm.loading}<div class="dim">loading…</div>
@@ -235,7 +235,7 @@
   .log::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--hx-plum); }
   .log:first-child::before { top: 12px; } .log:last-child::before { bottom: calc(100% - 12px); }
   .node { position: absolute; left: 1px; top: 9px; width: 7px; height: 7px; background: var(--hx-bg); border: 1px solid var(--hx-accent); }
-  .log.head .node { background: var(--hx-accent); }
+  .log.tip .node { background: var(--hx-accent); }
   .hash { color: var(--hx-accent); }
   .log { cursor: pointer; padding-top: 3px; padding-bottom: 3px; }
   .log:active { background: var(--hx-plum); }

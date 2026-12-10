@@ -23,6 +23,8 @@
   import Hover from './components/Hover.svelte'
   import ImageViewer from './components/ImageViewer.svelte'
   import Preview from './components/Preview.svelte'
+  import UploadSheet from './components/UploadSheet.svelte'
+  import { placeImages } from './lib/images.js'
   import FindBar from './components/FindBar.svelte'
 
   ui.boot()
@@ -52,6 +54,16 @@
     vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f)
     addEventListener('focusin', later); addEventListener('focusout', later); f()
     ui.start(); editor.start(); app.start(); wireHaptics()
+    // an image pasted anywhere (iOS long-press Paste, a keyboard): the field can't take it, so it
+    // goes where the typing goes: the agent, the terminal, or the open file's folder
+    document.addEventListener('paste', (e) => {
+      const items = [...(e.clipboardData?.items || [])]
+      const img = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'))
+      if (!img || e.clipboardData.getData('text/plain')) return
+      e.preventDefault(); e.stopPropagation()
+      const where = app.sheet === 'agent' ? 'agent' : getSink() === term.sink ? 'term' : 'editor'
+      placeImages([img.getAsFile()], where)
+    }, true)
   })
 
   let ta = $state()
@@ -151,6 +163,7 @@
     <Agent shown={app.sheet === 'agent'} />
     <ImageViewer />
     <Preview />
+    <UploadSheet />
     {#if toastShown}<button class="toast {toastShown.level}" onclick={() => (toastShown = null)}>{toastShown.text}</button>{/if}
   </div>
   <!-- the same band under every view: room for the home-indicator swipe, so keys never sit on the

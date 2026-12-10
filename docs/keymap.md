@@ -228,7 +228,7 @@ esc  ctrl  tab  ↑  ↓  ←  →  ↵  clr  home  end  sel  copy  paste  img  
 | **clr**, **home**, **end** | Clear the prompt line, move to its start or end |
 | **sel**, **copy** | Turn swipes into a selection, then copy it to the phone |
 | **paste** | Paste the phone's clipboard. An image on the clipboard goes in as an image. |
-| **img** | Pick photos or images from the phone. They are uploaded to the server and attached to the prompt, the same as dragging an image onto the agent on a desktop. |
+| **img** | The upload sheet: photos, camera, images or the clipboard. They are uploaded to the server and attached to the prompt, the same as dragging an image onto the agent on a desktop. |
 | **nl** | New line in the prompt, without sending |
 | **/**, **@**, **!** | The agent's commands, file mentions and shell |
 | **C-x** | opencode's leader key |
@@ -242,10 +242,11 @@ The header has **A-** and **A+** for text size, a restart button, and **editor**
 
 - **Open files:** tap the file name in the top bar for the list of open files. Tap one to switch, **✕** to close it (a file with unsaved changes asks "discard?" first), **browse files** for the Files panel.
 - **Files and Git** (from the left): close with **✕** or by tapping the dimmed editor.
-  - Files: on an open folder, **+** names a new file there and the upload button next to it sends files from the phone into that folder (an existing name gets `-1`, `-2`… instead of being overwritten).
+  - Files: on an open folder, **+** names a new file there and the upload button opens the upload sheet (photos, camera, files or the clipboard) for that folder; an existing name gets `-1`, `-2`… instead of being overwritten.
+- **Pasting images:** with an image on the clipboard, long-press Paste in the agent or the terminal pastes its uploaded path at the prompt; in the editor it's saved next to the open file and its name typed in (`![](name)` in Markdown).
   - At the bottom, one line of code stats for the folder you last opened (or the open file's): the top languages, the file count and what a team would cost. Tap it for the full block, as helide's file tree shows it: lines per language, the team estimate (COCOMO) and the model estimate (LOCOMO), from `scc`.
   - The search box finds file **names** (fuzzy), or **text** inside files: matching lines grouped by file, in the current repo or (tap the repo name) all of them, regex with smart case like helide's `space /`. Tap a line to open the file there.
-  - Images (png, jpg, gif, webp, svg…) open in a viewer instead of as text. Tap the picture to switch between fitting the screen and its real size.
+  - Images (png, jpg, gif, webp, svg…) open in a viewer instead of as text: pinch to zoom, drag to pan, double-tap to zoom in or back, swipe down to close.
   - Git: tap a commit in the history for its author, message and changed files; tap a file for its diff in that commit. The latest commit has **undo** while it isn't pushed: it goes, its changes stay staged.
   - **amend last** by the commit message folds the staged changes into the last commit, and the message too if you typed one.
   - Git: pick the repo at the top, tap a changed file to see its changes as hunks, and **stage** or **unstage** each hunk on its own (the toggle on the row stages the whole file). Under them, **discard changes** takes two taps; a copy of the file goes to `.hxgo-trash/` first.

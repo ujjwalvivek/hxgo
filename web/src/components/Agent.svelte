@@ -7,8 +7,9 @@
   // opencode; swipes scroll (mouse wheel); "sel" turns swipes into a selection for "copy".
   import { agentTerm as t, agentLabel } from '../lib/term.svelte.js'
   import { app } from '../lib/app.svelte.js'
-  import { api, upload } from '../lib/api.js'
+  import { api } from '../lib/api.js'
   import { pasteImage } from '../lib/clip.js'
+  import { placeImages } from '../lib/images.js'
   import { ui } from '../lib/ui.svelte.js'
   import { keep } from '../lib/keyboard.js'
   import Icon from './Icon.svelte'
@@ -166,34 +167,22 @@
   function copy() { if (t.copySelection(selFrom)) sel = false }
   // images for the agent: uploaded to the server, then their paths pasted into the prompt, the way
   // a drag-and-drop does on a desktop; claude and opencode attach an image path pasted like that
-  async function sendImages(files) {
-    const paths = []
-    for (const f of files) {
-      try { paths.push((await upload(f)).path) } catch (e) { app.say(`image: ${e.message}`, 'error') }
-    }
-    if (!paths.length) return
-    t.focusInput?.()
-    t.term?.paste(paths.join(' '))
-    app.say(paths.length === 1 ? 'image attached' : `${paths.length} images attached`)
-  }
-  let picker = $state()
   async function paste() {
     // an image on the clipboard goes in as an image; anything else as text
     const img = await pasteImage()
-    if (img) return sendImages([img])
+    if (img) { t.focusInput?.(); return placeImages([img], 'agent') }
     t.focusInput?.(); t.pasteClipboard()
   }
 
   const keys = [
     ['esc', () => raw('\x1b')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.send('\t')],
     ['@up', () => raw('\x1b[A')], ['@down', () => raw('\x1b[B')], ['@left', () => t.send('\x1b[D')], ['@right', () => t.send('\x1b[C')], ['@ret', submit], ['clr', () => raw('\x05\x15')], ['home', () => raw('\x01')], ['end', () => raw('\x05')],
-    ['sel', () => { sel = !sel; if (!sel) t.term?.clearSelection() }], ['copy', copy], ['paste', paste], ['img', () => picker?.click()],
+    ['sel', () => { sel = !sel; if (!sel) t.term?.clearSelection() }], ['copy', copy], ['paste', paste], ['img', () => (app.upload = { kind: 'agent' })],
     ['nl', () => t.send('\n')], ['/', () => t.send('/')], ['@', () => t.send('@')], ['!', () => t.send('!')],
     ['C-x', () => t.send('\x18')], ['C-p', () => t.send('\x10')], ['C-c', () => raw('\x03')], ['pgup', () => t.send('\x1b[5~')], ['pgdn', () => t.send('\x1b[6~')],
   ]
 </script>
 
-<input bind:this={picker} type="file" accept="image/*" multiple hidden data-testid="agent-image-input" onchange={(e) => { const fs = [...e.currentTarget.files]; e.currentTarget.value = ''; sendImages(fs) }}>
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
     <span class="ttl"><Icon n="agent" class="acc" /><span class="kinds" role="group" aria-label="Agent">{#each ['claude', 'opencode'] as k}<button class="kd" class:off={t.agentKind !== k} data-testid="agent-kind-{k}" onclick={() => toKind(k)}>{k}</button>{/each}</span><button class="who ell" data-testid="agent-switch" onclick={openMenu} aria-label="Agent sessions"><span class="ell">{curName || agentLabel(t.id, t.agentKind)}</span><Icon n={menu ? 'chevDown' : 'chev'} class="chev" /></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>

@@ -1,5 +1,5 @@
 <script>
-  import { api, qs, upload } from '../lib/api.js'
+  import { api, qs } from '../lib/api.js'
   import { app } from '../lib/app.svelte.js'
   import { editor } from '../lib/editor.svelte.js'
   import { fileIcon } from '../lib/icons.js'
@@ -121,14 +121,6 @@
       else { await api('/api/file', { path }); app.openFile(path) }
     } catch (e) { app.say(e.message, 'error') }
   }
-  // files from the phone into a folder (photos, a downloaded file); names are never overwritten
-  async function uploadTo(dir, input) {
-    const files = [...input.files]; input.value = ''
-    for (const f of files) {
-      try { const r = await upload(f, dir); app.say(`uploaded ${r.wire}`) } catch (e) { app.say(`upload: ${e.message}`, 'error') }
-    }
-    loadTree(dir.split('/')[0])
-  }
   async function newProject() {
     const name = newName.trim()
     creating = null; newName = ''
@@ -177,7 +169,7 @@
       {#if r.project}
         <div data-testid="tree-item" data-path={r.project.name} data-dir="true" class="r proj" class:on={r.project.name === app.project}>
           <button class="lbl ell" onclick={() => toggle(r.project.name)}><Icon n={open.has(r.project.name) ? 'chevDown' : 'chev'} class="chev" /><Icon n={r.project.git ? 'repo' : 'folder'} class="acc" />{r.project.name}</button>
-          {#if open.has(r.project.name)}<label class="add up" aria-label="Upload files here"><Icon n="upload" /><input type="file" multiple hidden data-testid="upload-input" onchange={(e) => uploadTo(r.project.name, e.currentTarget)}></label><button class="add" onclick={() => { creating = r.project.name; newName = '' }} aria-label="New file">+</button>{/if}
+          {#if open.has(r.project.name)}<button class="add up" data-testid="upload-open" aria-label="Upload files here" onclick={() => (app.upload = { kind: 'folder', dir: r.project.name })}><Icon n="upload" /></button><button class="add" onclick={() => { creating = r.project.name; newName = '' }} aria-label="New file">+</button>{/if}
         </div>
       {:else if r.create}
         <form class="r" style={pad(r.depth)} onsubmit={(e) => { e.preventDefault(); create(r.create) }}>
@@ -190,7 +182,7 @@
         <div data-testid="tree-item" data-path={r.n.path} data-dir="true" data-git={r.n.git || ''} class="r">
           {#each { length: r.depth } as _}<span class="gd"></span>{/each}<button class="lbl ell" onclick={() => toggle(r.n.path)}><Icon n={open.has(r.n.path) ? 'chevDown' : 'chev'} class="chev" /><Icon n={open.has(r.n.path) ? 'folderOpen' : 'folder'} class="fo" />{r.n.name}</button>
           {#if r.n.git}<span class="g g-{r.n.git}">{r.n.git}</span>{/if}
-          {#if open.has(r.n.path)}<label class="add up" aria-label="Upload files here"><Icon n="upload" /><input type="file" multiple hidden data-testid="upload-input" onchange={(e) => uploadTo(r.n.path, e.currentTarget)}></label><button class="add" onclick={() => { creating = r.n.path; newName = '' }} aria-label="New file here">+</button>{/if}
+          {#if open.has(r.n.path)}<button class="add up" data-testid="upload-open" aria-label="Upload files here" onclick={() => (app.upload = { kind: 'folder', dir: r.n.path })}><Icon n="upload" /></button><button class="add" onclick={() => { creating = r.n.path; newName = '' }} aria-label="New file here">+</button>{/if}
         </div>
       {:else}
         <button data-testid="tree-item" data-path={r.n.path} data-git={r.n.git || ''} class="r file" class:on={r.n.path === cur} onclick={() => app.openFile(r.n.path)}>

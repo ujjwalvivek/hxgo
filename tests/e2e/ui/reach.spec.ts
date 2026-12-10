@@ -132,7 +132,10 @@ test('agent: an image from the picker is uploaded and its path pasted into the p
   await expect.poll(() => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('').trim().length), { timeout: 45_000 }).toBeGreaterThan(0)
   await page.waitForTimeout(1000)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL7LsgAAAABJRU5ErkJggg==', 'base64')
-  await page.getByTestId('agent-image-input').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png })
+  await page.getByTestId('agent-key-img').tap()
+  await expect(page.getByTestId('upload-sheet')).toBeVisible()
+  await page.getByTestId('upload-photos').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png })
+  await page.getByTestId('upload-send').tap()
   // a bracketed paste of the uploaded file's absolute path
   await expect.poll(() => sent.join('')).toMatch(/\\u001b\[200~\/[^"]*uploads\/\d+-shot\.png\\u001b\[201~/)
   await app.agent.close.tap()
@@ -143,7 +146,10 @@ test('files: upload into an open folder from its row', async ({ page, app }) => 
   const proj = page.locator('[data-testid=tree-item][data-path=beta]')
   // the current project may already be open: open it only if its buttons aren't showing
   if (!(await proj.locator('.add').first().isVisible())) await proj.locator('.lbl').tap()
-  await proj.getByTestId('upload-input').setInputFiles({ name: 'from phone.txt', mimeType: 'text/plain', buffer: Buffer.from('hi from the phone\n') })
+  await proj.getByTestId('upload-open').tap()
+  await expect(page.getByTestId('upload-sheet')).toContainText('upload to beta')
+  await page.getByTestId('upload-files').setInputFiles({ name: 'from phone.txt', mimeType: 'text/plain', buffer: Buffer.from('hi from the phone\n') })
+  await page.getByTestId('upload-send').tap()
   await expect.poll(() => fs.existsSync(disk('beta/from-phone.txt'))).toBe(true)
   fs.rmSync(disk('beta/from-phone.txt'))
 })
@@ -235,4 +241,34 @@ test('open files: the name in the top bar lists them; switch, close one, close a
   await expect(app.docName).toHaveText(/tab-a\.txt$/) // still on the file you were on
   await page.getByTestId('buffers-browse').tap()
   await expect(app.files.panel).toBeVisible()
+})
+
+test('an image pasted in the agent is uploaded and its path pasted; the viewer closes with a swipe down', async ({ page, app }) => {
+  test.skip(!onPath('opencode'), 'opencode is not installed')
+  const sent: string[] = []
+  page.on('websocket', (ws) => { if (ws.url().includes('/ws/pty')) ws.on('framesent', (f) => sent.push(String(f.payload))) })
+  await app.key('agent').tap()
+  await expect.poll(() => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('').trim().length), { timeout: 45_000 }).toBeGreaterThan(0)
+  await page.waitForTimeout(1000)
+  await page.getByTestId('agent-input').evaluate(async (el) => {
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL7LsgAAAABJRU5ErkJggg=='
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await expect.poll(() => sent.join('')).toMatch(/uploads\/\d+-pasted-\d+\.png/)
+  await app.agent.close.tap()
+  // the viewer: a drag down at fit size closes it
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL7LsgAAAABJRU5ErkJggg==', 'base64')
+  fs.mkdirSync(disk('beta/t'), { recursive: true }); fs.writeFileSync(disk('beta/t/swipe.png'), png)
+  await page.goto(BASE() + '/?file=beta/t/swipe.png')
+  const body = page.getByTestId('image-body')
+  await expect(body.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await body.evaluate((el) => {
+    const t = (y: number) => new Touch({ identifier: 1, target: el, clientX: 200, clientY: y })
+    el.dispatchEvent(new TouchEvent('touchstart', { touches: [t(200)], changedTouches: [t(200)], bubbles: true, cancelable: true }))
+    el.dispatchEvent(new TouchEvent('touchmove', { touches: [t(420)], changedTouches: [t(420)], bubbles: true, cancelable: true }))
+    el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t(420)], bubbles: true, cancelable: true }))
+  })
+  await expect(page.getByTestId('image-viewer')).toBeHidden()
 })
