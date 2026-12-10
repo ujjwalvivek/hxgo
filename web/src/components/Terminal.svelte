@@ -66,7 +66,7 @@
   {#if menu}
     <div class="menu">
       {#each term.shells as s, i}
-        <button class:on={s.id === term.id} onclick={() => { term.switchTo(s.id); menu = false }}><span class="ell"><b class="ix">{i + 1}</b>{s.title || `${term.shellName()} · ${s.project || 'root'}`}</span>{#if s.alive === false}<span class="dim">exited</span>{/if}</button>
+        <button class:on={s.id === term.id} onclick={() => { term.switchTo(s.id); menu = false }}><span class="ell"><b class="ix">{i + 1}</b>{s.title || `${term.shellName()} · ${s.project || 'root'}`}{#if s.name}<span class="dim nm"> · {s.name}</span>{/if}</span>{#if s.alive === false}<span class="dim">exited</span>{/if}</button>
       {/each}
       <div class="mrow"><button onclick={() => { term.newShell(); menu = false }}><Icon n="plus" />new shell</button><button class="kill" onclick={() => { term.kill(); menu = false }}>kill this shell</button></div>
     </div>

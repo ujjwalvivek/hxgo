@@ -2,6 +2,8 @@
 import { api, qs, rsock, gate } from './api.js'
 import { editor } from './editor.svelte.js'
 
+export const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i
+
 class App {
   sheet = $state(null)          // 'files' | 'term' | 'agent' | null
   tab = $state('files')         // files panel tab: 'files' | 'git'
@@ -16,6 +18,8 @@ class App {
   repos = $state.raw(null)      // /api/repos reply: git repos under root
   gitRepo = $state('')          // repo picked in the Git tab ('' = current project)
   trees = $state({})            // project -> /api/tree reply, kept across panel opens
+  image = $state(null)          // wire path of the image being viewed, or null
+  preview = $state(false)       // markdown preview of the current buffer is open
 
   onRegain = []                 // reloads to run after taking hxgo back from another device
 
@@ -86,6 +90,8 @@ class App {
 
   /** Open a file in the editor and go back to it. path = "project/rel/path". */
   openFile(path, line, col) {
+    // images open in the viewer, not as text
+    if (IMAGE.test(path)) { this.image = path; this.sheet = null; return }
     editor.open(path, line)
     if (line != null && col > 0) editor.tap(line, col - 1) // 1-based column from a compiler message
     const p = path.split('/')[0]; if (p) this.pick(p); this.sheet = null }

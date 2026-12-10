@@ -13,6 +13,17 @@ export function copyText(text) {
 }
 const fallback = (p) => p.then((t) => navigator.clipboard?.writeText(t ?? '')).then(() => true, () => false)
 
+/** An image on the clipboard as a File, or null. Call from a tap (iOS shows its Paste bubble). */
+export async function pasteImage() {
+  try {
+    for (const item of (await navigator.clipboard.read?.()) || []) {
+      const type = item.types.find((t) => t.startsWith('image/'))
+      if (type) { const b = await item.getType(type); return new File([b], `pasted.${type.split('/')[1].replace('jpeg', 'jpg')}`, { type }) }
+    }
+  } catch {}
+  return null
+}
+
 /** Clipboard text, or null when it can't be read (no permission, not in a tap). iOS shows its Paste bubble first. */
 export async function pasteText() {
   try { return await navigator.clipboard.readText() } catch { return null }

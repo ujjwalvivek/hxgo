@@ -30,6 +30,9 @@ pub fn routes() -> Router<S> {
         .route("/api/projects", get(projects).post(create_project))
         .route("/api/tree", get(tree))
         .route("/api/find", get(find))
+        .route("/api/grep", get(grep))
+        .route("/api/raw", get(raw))
+        .route("/api/upload", post(upload).layer(axum::extract::DefaultBodyLimit::max(RAW_MAX as usize)))
         .route("/api/switch", post(switch))
         .route("/api/file", post(new_file))
         .route("/api/mkdir", post(mkdir))
@@ -273,6 +276,220 @@ async fn find(State(s): State<S>, Query(q): Query<FindQ>) -> ApiResult<Json<Valu
     .await
     .map_err(anyhow::Error::from)?;
     Ok(Json(json!({ "items": items })))
+}
+
+// --- grep: search inside files (ripgrep) ----------------------------------------------------
+
+#[derive(Deserialize)]
+struct GrepQ {
+    #[serde(default)]
+    q: String,
+    project: Option<String>,
+    limit: Option<usize>,
+}
+
+/// UTF-16 length of the first `bytes` bytes of `s` (columns on the wire are UTF-16).
+fn utf16_at(s: &str, bytes: usize) -> usize {
+    let mut b = bytes.min(s.len());
+    while !s.is_char_boundary(b) {
+        b -= 1;
+    }
+    s[..b].encode_utf16().count()
+}
+
+/// Matching lines for `q` in a project (or every project), like helide's `space /`: a regex with
+/// smart case, or the literal text when it isn't a valid regex. Honors .gitignore and skips the
+/// usual heavy folders. At most `limit` lines, 20 per file.
+async fn grep(State(s): State<S>, Query(q): Query<GrepQ>) -> ApiResult<Json<Value>> {
+    let query = q.q.trim().to_string();
+    if query.is_empty() {
+        return Ok(Json(json!({ "items": [], "truncated": false })));
+    }
+    let limit = q.limit.unwrap_or(200).clamp(1, 1000);
+    let dir = match q.project.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => project_of(&s.ctx, p)?,
+        None => s.ctx.cfg.root.clone(),
+    };
+    let mut fixed = false;
+    loop {
+        let (items, truncated, regex_error) = run_rg(&s.ctx, &query, &dir, limit, fixed).await?;
+        if regex_error && !fixed {
+            fixed = true;
+            continue;
+        }
+        return Ok(Json(json!({ "items": items, "truncated": truncated, "literal": fixed })));
+    }
+}
+
+async fn run_rg(ctx: &Ctx, q: &str, dir: &Path, limit: usize, fixed: bool) -> ApiResult<(Vec<Value>, bool, bool)> {
+    use tokio::io::AsyncBufReadExt;
+    let mut cmd = tokio::process::Command::new("rg");
+    cmd.args(["--json", "--smart-case", "--max-count", "20", "--max-columns", "400", "--max-filesize", "2M"]);
+    for d in SKIP_DIRS {
+        cmd.arg("--glob").arg(format!("!{d}"));
+    }
+    if fixed {
+        cmd.arg("--fixed-strings");
+    }
+    cmd.arg("--").arg(q).arg(dir).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            ApiErr(StatusCode::NOT_IMPLEMENTED, "search needs ripgrep (rg) on the server".into())
+        } else {
+            ApiErr(StatusCode::INTERNAL_SERVER_ERROR, format!("rg: {e}"))
+        }
+    })?;
+    let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut items = Vec::new();
+    let mut truncated = false;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        let next = tokio::time::timeout_at(deadline, lines.next_line()).await;
+        let Ok(Ok(Some(line))) = next else {
+            truncated |= next.is_err();
+            break;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v["type"] != "match" {
+            continue;
+        }
+        let d = &v["data"];
+        let (Some(path), Some(text), Some(n)) = (d["path"]["text"].as_str(), d["lines"]["text"].as_str(), d["line_number"].as_u64()) else {
+            continue; // not UTF-8: skip
+        };
+        let text = text.trim_end_matches(['\n', '\r']);
+        let ranges: Vec<Value> = d["submatches"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| Some(json!([utf16_at(text, m["start"].as_u64()? as usize), utf16_at(text, m["end"].as_u64()? as usize)])))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let col = ranges.first().and_then(|r| r[0].as_u64()).unwrap_or(0);
+        items.push(json!({ "path": ctx.rel(Path::new(path)), "line": n.saturating_sub(1), "col": col, "text": text, "ranges": ranges }));
+        if items.len() >= limit {
+            truncated = true;
+            break;
+        }
+    }
+    let _ = child.start_kill();
+    let out = child.wait_with_output().await.map_err(anyhow::Error::from)?;
+    // exit 2 with nothing found: rg could not read the pattern as a regex
+    let regex_error = items.is_empty() && out.status.code() == Some(2) && String::from_utf8_lossy(&out.stderr).contains("regex");
+    Ok((items, truncated, regex_error))
+}
+
+// --- raw: a file's bytes, for image previews ---------------------------------------------------
+
+#[derive(Deserialize)]
+struct RawQ {
+    path: String,
+}
+
+const RAW_MAX: u64 = 25 * 1024 * 1024;
+
+async fn raw(State(s): State<S>, Query(q): Query<RawQ>) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let p = safe(&s.ctx, &q.path, false)?;
+    let meta = std::fs::metadata(&p).map_err(|_| ApiErr(StatusCode::NOT_FOUND, format!("{} not found", q.path)))?;
+    if !meta.is_file() {
+        return Err(bad(format!("{} is not a file", q.path)));
+    }
+    if meta.len() > RAW_MAX {
+        return Err(bad(format!("{} is larger than 25 MB", q.path)));
+    }
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    let bytes = tokio::fs::read(&p).await?;
+    // a file's own content must never run as a page on hxgo's origin (an SVG can hold script)
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, mime),
+            (axum::http::header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+// --- upload: files from the phone ------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct UploadQ {
+    name: String,
+    /// Wire path of a folder in a project. Without it the file goes to `<data>/uploads`, for the
+    /// agents: the reply's absolute `path` is what gets pasted into their prompt.
+    to: Option<String>,
+}
+
+/// Uploads older than this are removed when the next one arrives.
+const UPLOAD_KEEP: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+async fn upload(State(s): State<S>, Query(q): Query<UploadQ>, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    // only the last part of whatever name the phone sends, and nothing hidden or odd
+    let raw: String = q.name.rsplit(['/', '\\']).next().unwrap_or("").trim().trim_start_matches('.').chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .collect();
+    // keep the extension when shortening a long name
+    let base = match raw.rsplit_once('.') {
+        Some((stem, ext)) if raw.len() > 64 && ext.len() < 10 => format!("{}.{ext}", &stem[..stem.len().min(63 - ext.len())]),
+        _ => raw.chars().take(64).collect(),
+    };
+    let base = if base.is_empty() { "upload".to_string() } else { base };
+    if !valid_name(&base) {
+        return Err(bad(format!("{base:?} is not a usable file name")));
+    }
+    if body.is_empty() {
+        return Err(bad("empty upload"));
+    }
+    match q.to.as_deref().filter(|t| !t.is_empty()) {
+        Some(to) => {
+            let dir = crate::util::folder(&s.ctx, to, true)?;
+            // never overwrite: name.png, name-1.png, name-2.png…
+            let (stem, ext) = match base.rsplit_once('.') {
+                Some((a, b)) if !a.is_empty() => (a.to_string(), format!(".{b}")),
+                _ => (base.clone(), String::new()),
+            };
+            let mut dest = dir.join(&base);
+            let mut n = 1;
+            while dest.exists() {
+                dest = dir.join(format!("{stem}-{n}{ext}"));
+                n += 1;
+            }
+            tokio::fs::write(&dest, &body).await?;
+            let wire = s.ctx.rel(&dest);
+            s.ctx.publish(Event::FsChanged { paths: vec![dest] });
+            Ok(Json(json!({ "wire": wire, "size": body.len() })))
+        }
+        None => {
+            let dir = crate::util::data_dir(&s.ctx).join("uploads");
+            std::fs::create_dir_all(&dir)?;
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > UPLOAD_KEEP);
+                    if old {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+            let dest = dir.join(format!("{}-{base}", now_ms()));
+            tokio::fs::write(&dest, &body).await?;
+            Ok(Json(json!({ "path": dest.to_string_lossy(), "size": body.len() })))
+        }
+    }
 }
 
 /// Rank `hay` against `q` with nucleo (path-aware, smart case). `indices` are char positions.

@@ -17,13 +17,14 @@ class UI {
   haptics = $state(true)        // tick on key taps
   theme = $state('paper')       // paper | rose
   agent = $state('opencode')    // the agent tab: opencode | claude
+  agentId = $state('')          // its session id on the server ('' = the first of that kind)
   loaded = $state(false)
   #t = 0
 
   snapshot() {
     return {
       sheet: app.sheet, tab: app.tab, gitRepo: app.gitRepo, picked: app.picked,
-      haptics: this.haptics, theme: this.theme, agent: this.agent, expanded: this.expanded, query: this.query, commitMsg: this.commitMsg, started: this.started, hist: this.hist,
+      haptics: this.haptics, theme: this.theme, agent: this.agent, agentId: this.agentId, expanded: this.expanded, query: this.query, commitMsg: this.commitMsg, started: this.started, hist: this.hist,
       shell: term.id, termFont: term.fontSize, termRaw: term.raw, agentFont: agentTerm.fontSize,
     }
   }
@@ -41,6 +42,7 @@ class UI {
     if ('haptics' in s) this.haptics = s.haptics !== false
     if (s.theme) this.theme = valid(s.theme)
     if (s.agent) this.agent = s.agent === 'claude' ? 'claude' : 'opencode'
+    if (typeof s.agentId === 'string') this.agentId = s.agentId
     if (s.hist && typeof s.hist === 'object') this.hist = s.hist
     if (s.shell && !term.started) term.id = String(s.shell)
     if (s.termFont) term.setFont(s.termFont)

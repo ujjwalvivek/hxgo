@@ -5,8 +5,10 @@
   // what was typed (so iOS can autocorrect, predict and offer Paste on a long-press there) and
   // every edit is mirrored into opencode as it happens. Taps elsewhere on the screen click inside
   // opencode; swipes scroll (mouse wheel); "sel" turns swipes into a selection for "copy".
-  import { agentTerm as t } from '../lib/term.svelte.js'
+  import { agentTerm as t, agentLabel } from '../lib/term.svelte.js'
   import { app } from '../lib/app.svelte.js'
+  import { api, upload } from '../lib/api.js'
+  import { pasteImage } from '../lib/clip.js'
   import { ui } from '../lib/ui.svelte.js'
   import { keep } from '../lib/keyboard.js'
   import Icon from './Icon.svelte'
@@ -138,26 +140,69 @@
     // swipe settles, repaint the whole screen
     clearTimeout(rd); rd = setTimeout(() => t.redraw(), 450)
   }
+  // the sessions list, like the terminal's shell list: switch, start another, close this one
+  let menu = $state(false)
+  // the session's own name (the title claude or opencode set), refreshed now and then
+  const curName = $derived(t.agents.find((a) => a.id === t.id)?.name || '')
+  $effect(() => { if (!shown) return; t.loadAgents(); const iv = setInterval(() => t.loadAgents(), 10_000); return () => clearInterval(iv) })
+  function openMenu() { menu = !menu; if (menu) t.loadAgents() }
+  function pick(id, kind) { ui.agent = kind; ui.agentId = id; menu = false }
+  function newSession(kind) { pick(t.newAgentId(kind), kind) }
+  async function closeSession() {
+    menu = false
+    const id = t.id
+    try { await api('/api/shells/kill', { id }) } catch (e) { app.say(e.message, 'error') }
+    await t.loadAgents()
+    const next = t.agents.find((a) => a.id !== id && a.alive !== false)
+    if (next) pick(next.id, next.kind); else t.connect()   // the last one: start it fresh
+  }
   function copy() { if (t.copySelection(selFrom)) sel = false }
-  function paste() { t.focusInput?.(); t.pasteClipboard() }
+  // images for the agent: uploaded to the server, then their paths pasted into the prompt, the way
+  // a drag-and-drop does on a desktop; claude and opencode attach an image path pasted like that
+  async function sendImages(files) {
+    const paths = []
+    for (const f of files) {
+      try { paths.push((await upload(f)).path) } catch (e) { app.say(`image: ${e.message}`, 'error') }
+    }
+    if (!paths.length) return
+    t.focusInput?.()
+    t.term?.paste(paths.join(' '))
+    app.say(paths.length === 1 ? 'image attached' : `${paths.length} images attached`)
+  }
+  let picker = $state()
+  async function paste() {
+    // an image on the clipboard goes in as an image; anything else as text
+    const img = await pasteImage()
+    if (img) return sendImages([img])
+    t.focusInput?.(); t.pasteClipboard()
+  }
 
   const keys = [
     ['esc', () => raw('\x1b')], ['ctrl', () => (t.ctrl = !t.ctrl)], ['@tab', () => t.send('\t')],
     ['@up', () => raw('\x1b[A')], ['@down', () => raw('\x1b[B')], ['@left', () => t.send('\x1b[D')], ['@right', () => t.send('\x1b[C')], ['@ret', submit], ['clr', () => raw('\x05\x15')], ['home', () => raw('\x01')], ['end', () => raw('\x05')],
-    ['sel', () => { sel = !sel; if (!sel) t.term?.clearSelection() }], ['copy', copy], ['paste', paste],
+    ['sel', () => { sel = !sel; if (!sel) t.term?.clearSelection() }], ['copy', copy], ['paste', paste], ['img', () => picker?.click()],
     ['nl', () => t.send('\n')], ['/', () => t.send('/')], ['@', () => t.send('@')], ['!', () => t.send('!')],
     ['C-x', () => t.send('\x18')], ['C-p', () => t.send('\x10')], ['C-c', () => raw('\x03')], ['pgup', () => t.send('\x1b[5~')], ['pgdn', () => t.send('\x1b[6~')],
   ]
 </script>
 
+<input bind:this={picker} type="file" accept="image/*" multiple hidden data-testid="agent-image-input" onchange={(e) => { const fs = [...e.currentTarget.files]; e.currentTarget.value = ''; sendImages(fs) }}>
 <div class="agent" data-testid="panel-agent" class:shown aria-hidden={!shown}>
   <div class="head">
-    <span class="ttl"><Icon n="agent" class="acc" /><button class="who ell" data-testid="agent-switch" onclick={() => (ui.agent = t.agentKind === 'claude' ? 'opencode' : 'claude')} aria-label="Switch between opencode and claude">{t.agentKind} <span class="dim">⇄ {t.agentKind === 'claude' ? 'opencode' : 'claude'}</span></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
+    <span class="ttl"><Icon n="agent" class="acc" /><button class="who ell" data-testid="agent-switch" onclick={openMenu} aria-label="Agent sessions"><span class="kd">{t.agentKind}</span><span class="ell">{curName || agentLabel(t.id, t.agentKind)}</span><Icon n={menu ? 'chevDown' : 'chev'} class="chev" /></button>{#if size}<button class="sz" data-testid="agent-redraw" onclick={() => t.redraw()} aria-label="Redraw the screen">{size}</button>{/if}{#if t.conn !== 'open'}<span class="warn">{t.conn === 'connecting' ? 'starting…' : 'offline'}</span>{/if}</span>
     <button class="hb" data-testid="agent-zoom-out" onclick={() => t.zoom(-1)} aria-label="Smaller text">A-</button>
     <button class="hb" data-testid="agent-zoom-in" onclick={() => t.zoom(1)} aria-label="Bigger text">A+</button>
     <button class="hb" data-testid="agent-restart" onclick={() => t.restart()} aria-label="Restart the agent"><Icon n="refresh" /></button>
     <button data-testid="agent-close" class="hb back" onclick={() => app.close()}><Icon n="left" />editor</button>
   </div>
+  {#if menu}
+    <div class="amenu" data-testid="agent-menu">
+      {#each t.agents as a}
+        <button class:on={a.id === t.id} data-testid="agent-session" data-id={a.id} onclick={() => pick(a.id, a.kind)}><span class="row ell"><span class="kd">{a.kind}</span><span class="ell">{a.name || agentLabel(a.id, a.kind)}</span></span>{#if a.alive === false}<span class="dim">exited</span>{/if}</button>
+      {:else}<div class="dim mnote">no sessions yet</div>{/each}
+      <div class="mrow"><button data-testid="agent-new-claude" onclick={() => newSession('claude')}><Icon n="plus" />claude</button><button data-testid="agent-new-opencode" onclick={() => newSession('opencode')}><Icon n="plus" />opencode</button><button class="kill" data-testid="agent-close-session" onclick={closeSession}>close this</button></div>
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="body" class:sel bind:this={body} data-testid="agent-tap" ontouchstart={ts} ontouchmove={tm} ontouchend={te} onclick={(e) => !onField(e) && t.focusInput?.()}>
     <div class="xt" data-testid="agent-screen" bind:this={xel}></div>
@@ -174,6 +219,15 @@
   .head { flex-shrink: 0; height: 26px; display: flex; align-items: stretch; border-bottom: 1px solid var(--hx-border); border-top: 1px solid var(--hx-accent); }
   .ttl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; }
   .ttl :global(.acc) { color: var(--hx-accent); }
+  .amenu { flex-shrink: 0; display: flex; flex-direction: column; background: var(--hx-bg); border-bottom: 1px solid var(--hx-border); }
+  .amenu > button { height: var(--row-h); padding: 0 10px; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 2px solid transparent; }
+  .amenu > button.on { font-weight: 600; background: var(--hx-panel); border-left-color: var(--hx-accent); }
+  .mnote { padding: 4px 10px; font-size: 11px; }
+  .mrow { display: flex; border-top: 1px solid var(--hx-border); } .mrow button { flex: 1; height: var(--row-h); display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--hx-accent); } .mrow .kill { color: var(--hx-err); border-left: 1px solid var(--hx-border); }
+  .kd { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); background: var(--hx-accent); padding: 0 4px; margin-right: 6px; flex-shrink: 0; }
+  .who { display: flex; align-items: center; min-width: 0; }
+  .row { display: flex; align-items: center; min-width: 0; }
+  .who :global(.chev) { width: 10px; height: 10px; color: var(--hx-dim); margin-left: 4px; }
   .who { font: inherit; font-weight: 600; min-width: 0; text-align: left; } .who .dim { font-weight: 400; }
   .ttl .dim { font-weight: 400; } .sz { font-size: 10px; color: var(--hx-dim); font-weight: 400; }
   .warn { color: var(--hx-warn); font-weight: 400; }

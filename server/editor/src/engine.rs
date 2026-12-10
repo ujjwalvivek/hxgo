@@ -551,6 +551,46 @@ impl Editor {
         out
     }
 
+    /// helide's `:unwrapmd`: join hard-wrapped Markdown in the selections (any longer than one
+    /// character), or in the whole buffer when it is a Markdown file. One undoable change.
+    fn unwrap_md(&mut self) -> Result<String, String> {
+        let loader = self.loader.clone();
+        let lang = self.doc().language.map(|l| loader.language(l).config().language_id.clone());
+        let doc = self.doc_mut();
+        let le = doc.line_ending.as_str();
+        let old = doc.text.clone();
+        let ranges: Vec<(usize, usize)> = doc.sel.ranges().iter().filter(|r| r.len() > 1).map(|r| (r.from(), r.to())).collect();
+        let new = if !ranges.is_empty() {
+            let mut new = old.clone();
+            // last range first, so earlier offsets stay valid
+            for &(from, to) in ranges.iter().rev() {
+                let original = old.slice(from..to).to_string();
+                let mut out = crate::unwrap_md::unwrap(&original, le);
+                if original.ends_with('\n') {
+                    out.push_str(le);
+                }
+                new.remove(from..to);
+                new.insert(from, &out);
+            }
+            new
+        } else {
+            if lang.as_deref() != Some("markdown") {
+                return Err("not a Markdown file: select the text to unwrap first".into());
+            }
+            let mut out = crate::unwrap_md::unwrap(&old.to_string(), le);
+            if old.len_chars() > 0 && old.char(old.len_chars() - 1) == '\n' {
+                out.push_str(le);
+            }
+            Rope::from_str(&out)
+        };
+        if new == old {
+            return Ok("nothing to unwrap".into());
+        }
+        let (before, after) = (old.len_lines(), new.len_lines());
+        doc.replace_text(new, &loader);
+        Ok(format!("unwrapped {before} lines into {after} (u undoes)"))
+    }
+
     /// Switch to an open buffer by its id (quick switcher; works for scratch buffers too).
     pub fn switch_to(&mut self, id: u64) -> Result<(), String> {
         let i = self.docs.iter().position(|d| d.id == id).ok_or_else(|| format!("no buffer {id}"))?;
@@ -1872,6 +1912,23 @@ impl Editor {
                 Ok(None)
             }
             "reload" | "rl" => self.reload().map(Some),
+            "log-open" => {
+                // the server log as a scratch buffer: search, select and copy it like any text
+                self.leave_insert();
+                let lines = hxgo_common::serverlog::lines();
+                let mut text = lines.join("\n");
+                text.push('\n');
+                let id = self.next_id;
+                self.next_id += 1;
+                let mut doc = Doc::new(id, None, Rope::from(text.as_str()), &self.loader);
+                doc.mark_saved();
+                let end = doc.text.len_chars().saturating_sub(1);
+                doc.sel = Selection::point(doc.text.line_to_char(doc.text.char_to_line(end)));
+                self.docs.push(doc);
+                self.cur = self.docs.len() - 1;
+                self.ensure_cursor_in_view();
+                Ok(Some(format!("server log: last {} lines (:q closes it)", lines.len())))
+            }
             "new" | "n" => {
                 self.leave_insert();
                 self.new_scratch();
@@ -1881,6 +1938,7 @@ impl Editor {
                 let list = self.buffers().into_iter().map(|(_, n, m, c)| format!("{}{}{}", if c { "*" } else { "" }, n, if m { "+" } else { "" })).collect::<Vec<_>>().join("  ");
                 Ok(Some(list))
             }
+            "unwrapmd" | "unwrap-md" => self.unwrap_md().map(Some),
             "set" => Ok(None),
             "bn" | "bnext" | "bp" | "bprev" => {
                 self.leave_insert();

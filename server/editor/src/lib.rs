@@ -4,7 +4,9 @@ pub mod frame;
 pub mod gitdiff;
 pub mod lang;
 pub mod lsp;
+pub mod preview;
 pub mod session;
+pub mod unwrap_md;
 
 use axum::{
     extract::{
@@ -74,6 +76,8 @@ enum In {
     SetRegister { text: String },
     /// Literal, case-sensitive replace (one match, or `all` as one undo step).
     Replace { pattern: String, with: String, #[serde(default)] all: bool, seq: Option<u64> },
+    /// Reply `preview` with the current buffer rendered as Markdown (unsaved edits included).
+    Preview,
 }
 
 pub fn router(ctx: Ctx) -> Router {
@@ -314,7 +318,7 @@ pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<Strin
         *last = seq;
         true
     };
-    if !matches!(msg, In::Hello { .. } | In::Resize { .. } | In::Scroll { .. } | In::Buffers | In::Register) {
+    if !matches!(msg, In::Hello { .. } | In::Resize { .. } | In::Scroll { .. } | In::Buffers | In::Register | In::Preview) {
         sh.ed.lock().msg = None;
     }
     match msg {
@@ -469,6 +473,14 @@ pub fn handle(sh: &Arc<Shared>, client: &mut String, text: &str) -> Option<Strin
             out.saved.extend(o.saved);
         }
         In::Buffers => return Some(sh.ed.lock().buffers_json().to_string()),
+        In::Preview => {
+            let ed = sh.ed.lock();
+            let doc = ed.doc();
+            let path = doc.path.as_deref().map(|p| engine::rel(&ed.root, p));
+            let base = path.as_deref().and_then(|p| p.rsplit_once('/')).map(|(d, _)| d.to_string()).unwrap_or_default();
+            let html = preview::render(&doc.text.to_string(), &base);
+            return Some(json!({"t": "preview", "id": doc.id, "rev": doc.rev, "path": path, "html": html}).to_string());
+        }
         In::Register => {
             let text = sh.ed.lock().registers().0.join("\n");
             return Some(json!({"t": "register", "text": text}).to_string());

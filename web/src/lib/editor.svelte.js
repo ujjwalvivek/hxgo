@@ -15,6 +15,7 @@ class Editor {
   buffers = $state.raw(null)    // reply to {t:'buffers'}
   completion = $state.raw(null) // {l, from, to, items} while the popup is up (insert mode)
   hover = $state(null)          // markdown from the language server, until dismissed
+  preview = $state.raw(null)   // last 'preview' reply: {id, rev, path, html}
   #ct = 0
   base = null                   // last frame from the server
   queue = loadQueue()           // unacked [{seq, m}]
@@ -43,6 +44,7 @@ class Editor {
     if (m.t === 'buffers') { this.buffers = m.items || []; return }
     if (m.t === 'completion') { this.completion = this.view?.mode === 'insert' && m.items?.length ? m : null; return }
     if (m.t === 'hover') { this.hover = m.text || null; return }
+    if (m.t === 'preview') { this.preview = m; return }
     if (m.t === 'register') { const w = this.#regWait.shift(); w?.(m.text ?? ''); return }
   }
 

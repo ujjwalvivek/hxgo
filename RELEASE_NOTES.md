@@ -2,6 +2,22 @@
 
 A phone-first, Helix-style code editor: helide-web's counterpart for the phone. It runs on a Linux server next to your code and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent fish terminals, and the opencode and claude agents. `hxgo-linux-x86_64` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.5.0
+- Files: search text inside files, not just names. Matching lines come grouped by file, in the current repo or all of them, with the match highlighted; tap one to open the file at that line. Regex with smart case, like helide's `space /`; text that isn't a valid regex is searched as written.
+- Images open in a viewer instead of as text: fit to the screen, or tap for real size.
+- Links: `?file=project/path:line:col` opens hxgo at a file. On an iPhone a link opens Safari rather than the home-screen app, so it's most useful from a desktop browser.
+- Git: discard a file's changes from under its diff, with two taps. A copy goes to `.hxgo-trash/` first.
+- Markdown preview: **preview** in the top bar of a Markdown file shows it rendered, unsaved edits included, and keeps up as you edit. Links into the project open the file at the line.
+- `:unwrapmd` from helide: joins hard-wrapped Markdown prose, in the selection or the whole file.
+- Images for the agent: **img** in the agent's key row picks photos, and **paste** takes an image from the clipboard. They're uploaded to the server and attached to the prompt; claude and opencode both show them as images.
+- Files: upload from the phone into an open folder, from its row.
+- Files: helide's code stats at the bottom: one line for the folder in view (top languages, files, what a team would cost); tap it for lines per language and the team and model estimates, from scc.
+- Git, closer to helide's git panel: a file's changes show as hunks you stage or unstage one at a time; the branch name opens the branch list to switch or create one; **stash** puts every change away and **pop** brings it back.
+- Agent sessions: tap the session's name in the agent header for every running session, tagged CLAUDE or OPENCODE and named by the session itself (claude's conversation summary, opencode's session title). Start another claude or opencode beside them, switch with a tap, close the one you're in.
+- Git: tap a commit in the history for its message, author and files, and a file for its diff in that commit.
+- `:log-open` (or "server log" in the quick switcher) opens the server's log in a buffer, for when a language server or an agent won't start.
+- The terminal's shell list shows each shell's title (its folder or running command).
+
 ## What's new in 0.3.0
 - hxgo moved from a Windows PC to the home server, next to helide-web, over the same code folder. The Windows scripts (run.ps1, the autostart tools, grammars.ps1) and the Windows exe build are gone; releases are a Linux binary now.
 - New look: paper, helide-web's theme, is the default, with helide's mark as the icon and an HXGO wordmark. The original rose theme stays: "toggle theme" in the quick switcher.

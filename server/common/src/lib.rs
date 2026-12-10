@@ -3,6 +3,8 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tokio::sync::broadcast;
 
+pub mod serverlog;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Folder that holds one sub-folder per project (HXGO_ROOT, default %USERPROFILE%\.devlogs).

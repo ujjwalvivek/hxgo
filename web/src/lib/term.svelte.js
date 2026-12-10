@@ -227,12 +227,25 @@ class Term {
   }
   async loadShells() { try { const r = await api('/api/shells'); this.shells = (Array.isArray(r) ? r : r.shells || []).filter((s) => (s.kind || 'pwsh') === 'pwsh' && s.id !== 'agent') } catch {} }
   switchTo(id) { this.id = String(id); this.connect() }
-  /** Agent tab: show opencode or claude. Each keeps its own pty on the server (ids agent, claude). */
-  useAgent(kind) {
+  /** Agent tab: the sessions it can show (opencode and claude TUIs, each its own pty on the server). */
+  agents = $state.raw([])
+  async loadAgents() { try { const r = await api('/api/shells'); this.agents = (Array.isArray(r) ? r : r.shells || []).filter((s) => s.kind === 'opencode' || s.kind === 'claude') } catch {} }
+  /** Show one agent session: `id` on the server, running `kind`. The first of each kind keeps the old
+   *  ids (agent = opencode, claude), so sessions from before carry on. */
+  useSession(id, kind) {
     kind = kind === 'claude' ? 'claude' : 'opencode'
-    if (kind === this.kind) return
-    this.kind = kind; this.id = kind === 'claude' ? 'claude' : 'agent'; this.agentKind = kind
+    id = id || agentBase(kind)
+    if (id === this.id && kind === this.kind) return
+    this.kind = kind; this.id = id; this.agentKind = kind
     if (this.started) this.connect()
+  }
+  /** A new session of `kind` beside the running ones: claude-2, opencode-3… */
+  newAgentId(kind) {
+    const taken = new Set(this.agents.map((a) => a.id).concat(this.id))
+    if (!taken.has(agentBase(kind))) return agentBase(kind)
+    let n = 2
+    while (taken.has(`${kind}-${n}`)) n++
+    return `${kind}-${n}`
   }
   /** the shell's name from its title ("fish · notes-cli"), for labels */
   shellName() { return (this.shells.find((s) => s.title)?.title || 'shell').split(' · ')[0] }
@@ -286,6 +299,10 @@ export function refs(line) {
   for (const m of line.matchAll(REF)) out.push({ file: m[1], line: Number(m[2]), col: m[3] ? Number(m[3]) : null, text: m[0].trim() })
   return out
 }
+
+const agentBase = (kind) => (kind === 'claude' ? 'claude' : 'agent')
+/** "claude", "claude 2", "opencode" for a session id */
+export const agentLabel = (id, kind) => { const m = /-(\d+)$/.exec(id || ''); return m ? `${kind} ${m[1]}` : kind }
 
 export const term = new Term()
 // the Agent tab: the real opencode TUI in its own persistent pty, started in the projects root

@@ -1,9 +1,10 @@
 <script>
-  import { api, qs } from '../lib/api.js'
+  import { api, qs, upload } from '../lib/api.js'
   import { app } from '../lib/app.svelte.js'
   import { editor } from '../lib/editor.svelte.js'
   import { fileIcon } from '../lib/icons.js'
   import Icon from './Icon.svelte'
+  import CodeStats from './CodeStats.svelte'
   import { ui } from '../lib/ui.svelte.js'
 
   let q = $state(ui.query)
@@ -21,23 +22,63 @@
   $effect(() => { app.fsTick; for (const p of app.projects) if (open.has(p.name)) loadTree(p.name) })
 
   const loadTree = (p) => app.loadTree(p)
+  // the folder the code stats are about: the last one opened, else the open file's, else the project
+  let statsPick = $state('')
+  const statsDir = $derived(statsPick && statsPick.split('/')[0] === app.project ? statsPick : cur ? cur.slice(0, cur.lastIndexOf('/')) || app.project : app.project)
   function toggle(path) {
+    if (!open.has(path)) statsPick = path
     const s = new Set(open)
     s.has(path) ? s.delete(path) : s.add(path)
     ui.expanded = [...s]
     if (!path.includes('/')) { app.pick(path); if (!trees[path]) loadTree(path) }
   }
 
+  // what the search box looks for: file names (fuzzy) or text inside files (ripgrep, like helide's
+  // space /), in the current repo or in all of them
+  let mode = $state('names')
+  let scope = $state('repo')
+  let hits = $state.raw([])     // text mode: [{path, items:[{line, col, text, ranges}]}]
+  let hitNote = $state('')
+  const scopeName = $derived(scope === 'repo' ? app.project : '')
+
   // fuzzy find, debounced
   let t = 0
   $effect(() => {
     const s = q.trim()
     clearTimeout(t)
+    if (mode !== 'names') return
     if (!s) { found = []; return }
     t = setTimeout(async () => {
       try { const r = await api('/api/find?' + qs({ q: s, limit: 50 })); if (q.trim() === s) found = r.items || [] } catch (e) { found = [] }
     }, 90)
   })
+  // text search, debounced a little longer (it reads files)
+  let tg = 0
+  $effect(() => {
+    const s = q.trim(), project = scopeName
+    clearTimeout(tg)
+    if (mode !== 'text') return
+    if (s.length < 2) { hits = []; hitNote = s ? 'type two or more characters' : ''; return }
+    hitNote = 'searching…'
+    tg = setTimeout(async () => {
+      try {
+        const r = await api('/api/grep?' + qs({ q: s, project, limit: 300 }))
+        if (q.trim() !== s || scopeName !== project) return
+        const by = new Map()
+        for (const it of r.items || []) { if (!by.has(it.path)) by.set(it.path, []); by.get(it.path).push(it) }
+        hits = [...by].map(([path, items]) => ({ path, items }))
+        const n = (r.items || []).length
+        hitNote = n ? `${n}${r.truncated ? '+' : ''} lines in ${by.size} files${r.literal ? ' · as plain text' : ''}` : 'no match'
+      } catch (e) { hits = []; hitNote = e.message }
+    }, 250)
+  })
+  /** text with the match ranges marked (UTF-16 columns, as JS strings index) */
+  function mark(text, ranges) {
+    const out = []; let at = 0
+    for (const [a, b] of ranges || []) { if (a > at) out.push({ s: text.slice(at, a), m: false }); out.push({ s: text.slice(a, b), m: true }); at = b }
+    if (at < text.length) out.push({ s: text.slice(at), m: false })
+    return out
+  }
   function hlParts(path, idx) {
     const set = new Set(idx || [])
     const out = []
@@ -80,6 +121,14 @@
       else { await api('/api/file', { path }); app.openFile(path) }
     } catch (e) { app.say(e.message, 'error') }
   }
+  // files from the phone into a folder (photos, a downloaded file); names are never overwritten
+  async function uploadTo(dir, input) {
+    const files = [...input.files]; input.value = ''
+    for (const f of files) {
+      try { const r = await upload(f, dir); app.say(`uploaded ${r.wire}`) } catch (e) { app.say(`upload: ${e.message}`, 'error') }
+    }
+    loadTree(dir.split('/')[0])
+  }
   async function newProject() {
     const name = newName.trim()
     creating = null; newName = ''
@@ -91,13 +140,32 @@
 </script>
 
 <label class="find"><span class="vh">Find file or project</span>
-  <Icon n="search" class="sic" /><input data-testid="file-search" class="inp s" bind:value={q} placeholder="find file or project" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"
-    onkeydown={(e) => { if (e.key === 'Enter' && found[0]) found[0].path.includes('/') ? app.openFile(found[0].path) : (q = '', toggle(found[0].path)) }}>
+  <Icon n="search" class="sic" /><input data-testid="file-search" class="inp s" bind:value={q} placeholder={mode === 'text' ? `search text in ${scopeName || 'all repos'}` : 'find file or project'} autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint={mode === 'text' ? 'search' : 'go'}
+    onkeydown={(e) => { if (e.key !== 'Enter') return; if (mode === 'text') { const h = hits[0]?.items[0]; if (h) app.openFile(h.path, h.line, h.col + 1); return } if (found[0]) found[0].path.includes('/') ? app.openFile(found[0].path) : (q = '', toggle(found[0].path)) }}>
   {#if q}<button class="clr" onclick={() => (q = '')} aria-label="Clear"><Icon n="times" /></button>{/if}
 </label>
 
+<div class="modes">
+  <button data-testid="find-names" class:on={mode === 'names'} onclick={() => (mode = 'names')}>names</button>
+  <button data-testid="find-text" class:on={mode === 'text'} onclick={() => (mode = 'text')}>text</button>
+  {#if mode === 'text'}
+    <span class="sp2"></span>
+    <button data-testid="find-scope" class="scope ell" onclick={() => (scope = scope === 'repo' ? 'all' : 'repo')}>{scope === 'repo' ? app.project || 'this repo' : 'all repos'} <span class="dim">⇄</span></button>
+  {/if}
+</div>
+
 <div class="list">
-  {#if q.trim()}
+  {#if mode === 'text' && q.trim()}
+    {#if hitNote}<div class="note" data-testid="grep-note">{hitNote}</div>{/if}
+    {#each hits as h}
+      <div class="gf"><Icon n={fileIcon(h.path.split('/').pop())[0]} style="color:{fileIcon(h.path.split('/').pop())[1]}" /><span class="ell">{h.path}</span></div>
+      {#each h.items as it}
+        <button data-testid="grep-hit" data-path={h.path} data-line={it.line + 1} class="gh" onclick={() => app.openFile(h.path, it.line, it.col + 1)}>
+          <span class="ln">{it.line + 1}</span><span class="gt">{#each mark(it.text.trimStart(), (it.ranges || []).map(([a, b]) => [a - (it.text.length - it.text.trimStart().length), b - (it.text.length - it.text.trimStart().length)])) as p}<span class:m={p.m}>{p.s}</span>{/each}</span>
+        </button>
+      {/each}
+    {/each}
+  {:else if q.trim()}
     {#each found as f}
       <button data-testid="find-result" data-path={f.path} class="r" onclick={() => (f.path.includes('/') ? app.openFile(f.path) : ((q = ''), app.pick(f.path), !open.has(f.path) && toggle(f.path)))}>
         <Icon n={f.path.includes('/') ? fileIcon(f.path.split('/').pop())[0] : 'repo'} style="color:{f.path.includes('/') ? fileIcon(f.path.split('/').pop())[1] : 'var(--hx-accent)'}" /><span class="ell">{#each hlParts(f.path, f.indices) as p}<span class:m={p.m}>{p.s}</span>{/each}</span>
@@ -109,7 +177,7 @@
       {#if r.project}
         <div data-testid="tree-item" data-path={r.project.name} data-dir="true" class="r proj" class:on={r.project.name === app.project}>
           <button class="lbl ell" onclick={() => toggle(r.project.name)}><Icon n={open.has(r.project.name) ? 'chevDown' : 'chev'} class="chev" /><Icon n={r.project.git ? 'repo' : 'folder'} class="acc" />{r.project.name}</button>
-          {#if open.has(r.project.name)}<button class="add" onclick={() => { creating = r.project.name; newName = '' }} aria-label="New file">+</button>{/if}
+          {#if open.has(r.project.name)}<label class="add up" aria-label="Upload files here"><Icon n="upload" /><input type="file" multiple hidden data-testid="upload-input" onchange={(e) => uploadTo(r.project.name, e.currentTarget)}></label><button class="add" onclick={() => { creating = r.project.name; newName = '' }} aria-label="New file">+</button>{/if}
         </div>
       {:else if r.create}
         <form class="r" style={pad(r.depth)} onsubmit={(e) => { e.preventDefault(); create(r.create) }}>
@@ -122,7 +190,7 @@
         <div data-testid="tree-item" data-path={r.n.path} data-dir="true" data-git={r.n.git || ''} class="r">
           {#each { length: r.depth } as _}<span class="gd"></span>{/each}<button class="lbl ell" onclick={() => toggle(r.n.path)}><Icon n={open.has(r.n.path) ? 'chevDown' : 'chev'} class="chev" /><Icon n={open.has(r.n.path) ? 'folderOpen' : 'folder'} class="fo" />{r.n.name}</button>
           {#if r.n.git}<span class="g g-{r.n.git}">{r.n.git}</span>{/if}
-          {#if open.has(r.n.path)}<button class="add" onclick={() => { creating = r.n.path; newName = '' }} aria-label="New file here">+</button>{/if}
+          {#if open.has(r.n.path)}<label class="add up" aria-label="Upload files here"><Icon n="upload" /><input type="file" multiple hidden data-testid="upload-input" onchange={(e) => uploadTo(r.n.path, e.currentTarget)}></label><button class="add" onclick={() => { creating = r.n.path; newName = '' }} aria-label="New file here">+</button>{/if}
         </div>
       {:else}
         <button data-testid="tree-item" data-path={r.n.path} data-git={r.n.git || ''} class="r file" class:on={r.n.path === cur} onclick={() => app.openFile(r.n.path)}>
@@ -132,6 +200,8 @@
     {/each}
   {/if}
 </div>
+
+<CodeStats dir={statsDir} />
 
 {#if creating === '#project'}
   <form class="newp" onsubmit={(e) => { e.preventDefault(); newProject() }}>
@@ -145,6 +215,16 @@
 
 <style>
   .find { position: relative; display: block; flex-shrink: 0; margin-top: 2px; }
+  .modes { display: flex; gap: var(--gap); flex-shrink: 0; margin-top: var(--gap); }
+  .modes button { height: 24px; padding: 0 10px; border: 1px solid var(--hx-border); color: var(--hx-muted); font-size: 11px; }
+  .modes button.on { border-color: var(--hx-accent); color: var(--hx-accent); font-weight: 600; }
+  .modes .sp2 { flex: 1; }
+  .modes .scope { max-width: 55%; color: var(--hx-fg); }
+  .gf { display: flex; align-items: center; gap: 6px; padding: 6px 2px 2px; font-weight: 600; flex-shrink: 0; min-width: 0; }
+  .gh { display: flex; gap: 6px; width: 100%; text-align: left; padding: 3px 2px 3px 6px; flex-shrink: 0; align-items: baseline; }
+  .gh:active { background-color: var(--hx-plum); }
+  .gh .ln { color: var(--hx-dim); font-size: 10px; min-width: 3ch; text-align: right; flex-shrink: 0; }
+  .gh .gt { white-space: pre-wrap; word-break: break-all; min-width: 0; color: var(--hx-out); }
   .find :global(.sic) { position: absolute; left: 8px; top: 9px; color: var(--hx-muted); pointer-events: none; }
   .inp.s { padding-left: 28px; }
   .clr { position: absolute; right: 0; top: 0; width: 32px; height: 32px; color: var(--hx-muted); display: grid; place-items: center; }
@@ -173,6 +253,7 @@
   .m { color: var(--hx-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .note { color: var(--hx-muted); font-size: 11px; padding: 6px 8px; }
   .inp.sm { height: 26px; }
+  .add.up { display: grid; place-items: center; margin-right: var(--gap); }
   .np { flex-shrink: 0; justify-content: flex-start; border-color: var(--hx-border); color: var(--hx-muted); font-weight: 400; }
   .newp { display: flex; gap: var(--gap); flex-shrink: 0; }
 </style>

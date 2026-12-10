@@ -234,3 +234,18 @@ mod tests {
         assert_eq!(ago(n - 3 * 86_400), "3d");
     }
 }
+
+/// A folder given as a wire path: a bare project name ("beta") or a folder inside one
+/// ("beta/docs"). safe_path alone wants project/path.
+pub fn folder(ctx: &hxgo_common::Ctx, wire: &str, write: bool) -> ApiResult<std::path::PathBuf> {
+    let w = wire.trim_matches('/');
+    let dir = if !w.contains('/') {
+        ctx.project_dir(w).ok_or_else(|| ApiErr(axum::http::StatusCode::NOT_FOUND, format!("no project {w:?}")))?
+    } else {
+        ctx.safe_path(w, write).map_err(bad)?
+    };
+    if !dir.is_dir() {
+        return Err(bad(format!("{w} is not a folder")));
+    }
+    Ok(dir)
+}

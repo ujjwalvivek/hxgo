@@ -1,0 +1,200 @@
+// Getting to things on a phone: text search in the Files panel, the image viewer, ?file= links,
+// and discarding a file's changes from the Git panel.
+import fs from 'node:fs'
+import { BASE, disk, onPath, scratch, writeDisk } from '../lib/env'
+import { git } from '../lib/fixtures'
+import { expect, show, test } from '../lib/ui'
+
+test('text search finds a line and opens the file there', async ({ page, app, ed }) => {
+  const word = `reach${Date.now().toString(36)}`
+  const wire = scratch('search.txt', `one\ntwo\n  three ${word} four\n`)
+  await show(ed, app, wire)
+  await app.key('files').tap()
+  await page.getByTestId('find-text').tap()
+  await page.getByTestId('file-search').fill(word)
+  const hit = page.getByTestId('grep-hit').filter({ hasText: word }).first()
+  await expect(hit).toBeVisible({ timeout: 10_000 })
+  await expect(hit).toHaveAttribute('data-line', '3')
+  await hit.tap()
+  await expect(app.files.panel).toBeHidden()
+  await expect(app.docName).toHaveText(new RegExp(`${wire.split('/').pop()!.replace('.', '\\.')}$`))
+  await expect(app.status.pos).toHaveText('3:9')
+})
+
+test('an image opens in the viewer, not as text, and closes back to the editor', async ({ page, app, ed }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL7LsgAAAABJRU5ErkJggg==', 'base64')
+  fs.mkdirSync(disk('beta/t'), { recursive: true })
+  fs.writeFileSync(disk('beta/t/viewer.png'), png)
+  await show(ed, app, scratch('before-image.txt', 'x\n'))
+  await page.goto(BASE() + '/?file=beta/t/viewer.png')
+  const v = page.getByTestId('image-viewer')
+  await expect(v).toBeVisible({ timeout: 10_000 })
+  await expect(v.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await expect(v).toContainText('1×1')
+  await page.getByTestId('image-close').tap()
+  await expect(v).toBeHidden()
+  await expect(app.pad).toBeVisible()
+})
+
+test('a ?file= link opens the file at its line and column, then leaves the address', async ({ page, app }) => {
+  const wire = scratch('link.txt', 'alpha\nbravo charlie\n')
+  await page.goto(BASE() + `/?file=${wire}:2:7`)
+  await expect(app.docName).toHaveText(/link\.txt$/, { timeout: 10_000 })
+  await expect(app.status.pos).toHaveText('2:7')
+  await expect.poll(() => page.url()).not.toContain('file=')
+})
+
+test('discard is two taps under the diff and restores the file', async ({ page, app }) => {
+  const before = fs.readFileSync(disk('gamma/a.txt'), 'utf8')
+  writeDisk('gamma/a.txt', before + 'ui scribble\n')
+  await app.key('files').tap()
+  await app.files.tabGit.tap()
+  await page.getByTestId('git-repo').tap()
+  await page.getByTestId('git-repo-item').filter({ hasText: 'gamma' }).first().tap()
+  const row = page.getByTestId('git-file').filter({ hasText: 'a.txt' })
+  await row.locator('.path').tap()
+  const btn = page.getByTestId('git-discard')
+  await expect(btn).toHaveText(/discard changes/)
+  await btn.tap()
+  await expect(btn).toHaveText(/tap again/)
+  expect(fs.readFileSync(disk('gamma/a.txt'), 'utf8')).toContain('ui scribble') // one tap does nothing
+  await btn.tap()
+  await expect.poll(() => fs.readFileSync(disk('gamma/a.txt'), 'utf8')).toBe(before)
+  await expect(row).toHaveCount(0)
+  git(disk('gamma'), 'status', '--short') // still a healthy repo
+})
+
+test('markdown preview opens from the top bar, follows a link into the project, and closes', async ({ page, app, ed }) => {
+  const target = scratch('target.txt', 'a\nb\nc\n')
+  const md = scratch('readme.md', `# Hello phone\n\nGo to [the target](${target.split('/').pop()}#L3).\n`)
+  await show(ed, app, md)
+  await page.getByTestId('preview-open').tap()
+  const pv = page.getByTestId('preview')
+  await expect(pv.locator('h1')).toHaveText('Hello phone')
+  await pv.getByRole('link', { name: 'the target' }).tap()
+  await expect(pv).toBeHidden()
+  await expect(app.docName).toHaveText(/target\.txt$/)
+  await expect(app.status.pos).toHaveText(/^3:/)
+})
+
+test('no preview button on a file that is not Markdown', async ({ page, app, ed }) => {
+  await show(ed, app, scratch('plain.txt', 'x\n'))
+  await expect(page.getByTestId('preview-open')).toHaveCount(0)
+})
+
+test('git panel: stage one hunk, make and leave a branch, stash and pop', async ({ page, app }) => {
+  const g = disk('gamma')
+  const fname = `ui-hunks-${Date.now().toString(36)}.txt` // its own file each run: the suite runs once per phone size
+  const base = Array.from({ length: 20 }, (_, i) => `row ${i + 1}`).join('\n') + '\n'
+  fs.writeFileSync(`${g}/${fname}`, base)
+  git(g, 'add', fname); git(g, 'commit', '-q', '-m', 'ui hunks base'); git(g, 'push', '-q')
+  fs.writeFileSync(`${g}/${fname}`, base.replace('row 2\n', 'row two\n').replace('row 19\n', 'row nineteen\n'))
+  await app.key('files').tap()
+  await app.files.tabGit.tap()
+  await page.getByTestId('git-repo').tap()
+  await page.getByTestId('git-repo-item').filter({ hasText: 'gamma' }).first().tap()
+  await page.getByTestId('git-file').filter({ hasText: fname }).locator('.path').tap()
+  await expect(page.locator('[data-testid=git-hunk][data-kind=unstaged]')).toHaveCount(2)
+  await page.getByTestId('git-hunk-stage').last().tap()
+  await expect(page.locator('[data-testid=git-hunk][data-kind=staged]')).toHaveCount(1)
+  await expect(page.locator('[data-testid=git-hunk][data-kind=unstaged]')).toHaveCount(1)
+  // stash everything, then pop it back
+  await page.getByTestId('git-stash').tap()
+  await expect(page.getByTestId('git-stash-row')).toBeVisible()
+  await expect(page.getByTestId('git-file').filter({ hasText: fname })).toHaveCount(0)
+  await page.getByTestId('git-stash-pop').tap()
+  await expect(page.getByTestId('git-file').filter({ hasText: fname })).toHaveCount(1)
+  await expect(page.getByTestId('git-stash-row')).toHaveCount(0)
+  git(g, 'checkout', '--', fname); git(g, 'reset', '-q')
+  // a new branch from the list, then back to main
+  const name = `ui-${Date.now().toString(36)}`
+  await page.getByTestId('git-branch-pick').tap()
+  await page.getByTestId('git-new-branch').fill(name)
+  await page.getByTestId('git-new-branch').press('Enter')
+  await expect(page.getByTestId('git-branch')).toHaveText(name)
+  await page.getByTestId('git-branch-pick').tap()
+  await page.locator(`[data-testid=git-branch-item][data-name=main]`).tap()
+  await expect(page.getByTestId('git-branch')).toHaveText('main')
+  git(g, 'branch', '-q', '-D', name)
+})
+
+test('agent: an image from the picker is uploaded and its path pasted into the prompt', async ({ page, app }) => {
+  test.skip(!onPath('opencode'), 'opencode is not installed')
+  const sent: string[] = []
+  page.on('websocket', (ws) => { if (ws.url().includes('/ws/pty')) ws.on('framesent', (f) => sent.push(String(f.payload))) })
+  await app.key('agent').tap()
+  await expect(app.agent.screen).toBeVisible()
+  // opencode turns on bracketed paste once it has drawn its screen
+  await expect.poll(() => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('').trim().length), { timeout: 45_000 }).toBeGreaterThan(0)
+  await page.waitForTimeout(1000)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL7LsgAAAABJRU5ErkJggg==', 'base64')
+  await page.getByTestId('agent-image-input').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png })
+  // a bracketed paste of the uploaded file's absolute path
+  await expect.poll(() => sent.join('')).toMatch(/\\u001b\[200~\/[^"]*uploads\/\d+-shot\.png\\u001b\[201~/)
+  await app.agent.close.tap()
+})
+
+test('files: upload into an open folder from its row', async ({ page, app }) => {
+  await app.key('files').tap()
+  const proj = page.locator('[data-testid=tree-item][data-path=beta]')
+  // the current project may already be open: open it only if its buttons aren't showing
+  if (!(await proj.locator('.add').first().isVisible())) await proj.locator('.lbl').tap()
+  await proj.getByTestId('upload-input').setInputFiles({ name: 'from phone.txt', mimeType: 'text/plain', buffer: Buffer.from('hi from the phone\n') })
+  await expect.poll(() => fs.existsSync(disk('beta/from-phone.txt'))).toBe(true)
+  fs.rmSync(disk('beta/from-phone.txt'))
+})
+
+test('files: a one-line stats footer for the folder in view opens to the full block', async ({ page, app, ed }) => {
+  await show(ed, app, 'alpha/src/main.rs')
+  await app.key('files').tap()
+  const cs = page.getByTestId('code-stats')
+  await expect(cs).toContainText(/rust [\d.]+k?.* · \d+ files · team \$/i, { timeout: 15_000 })
+  await cs.locator('.one').tap()
+  const full = page.getByTestId('code-stats-full')
+  await expect(full).toContainText('team $')
+  await expect(full).toContainText('model $')
+  await expect(full.locator('.lg').first()).toContainText('Rust')
+})
+
+test('git panel: a commit in the history opens its details and a file diff', async ({ page, app }) => {
+  await app.key('files').tap()
+  await app.files.tabGit.tap()
+  await page.getByTestId('git-repo').tap()
+  await page.getByTestId('git-repo-item').filter({ hasText: 'alpha' }).first().tap()
+  await page.getByTestId('git-log-item').filter({ hasText: 'init alpha' }).tap()
+  const c = page.getByTestId('git-commit')
+  await expect(c).toContainText('init alpha')
+  await c.getByTestId('git-commit-file').first().tap()
+  await expect(c.locator('pre.diff')).toBeVisible()
+})
+
+test('server log opens in the editor from the quick switcher', async ({ page, app }) => {
+  await app.key('space').tap()
+  await page.keyboard.type('server log')
+  await page.keyboard.press('Enter')
+  await expect(app.docName).toHaveText(/scratch/)
+  await expect(page.getByTestId('editor')).toContainText('INFO')
+})
+
+test('agent: the session list starts another claude, lists it, and closes it', async ({ page, app }) => {
+  test.skip(!onPath('claude') || !process.env.HXGO_E2E_AGENT, 'set HXGO_E2E_AGENT=1 with claude installed')
+  const urls: string[] = []
+  page.on('websocket', (ws) => urls.push(ws.url()))
+  await app.key('agent').tap()
+  await page.getByTestId('agent-switch').tap()
+  await page.getByTestId('agent-new-claude').tap()
+  await page.getByTestId('agent-switch').tap()
+  await page.getByTestId('agent-new-claude').tap()
+  // the session it just started: the last claude pty it connected to (claude-2, or higher when the
+  // suite's earlier phone sizes left some running)
+  await expect.poll(() => urls.filter((u) => /kind=claude/.test(u)).length).toBeGreaterThanOrEqual(2)
+  const id = /id=(claude-\d+)/.exec(urls.filter((u) => /id=claude-\d+&kind=claude/.test(u)).at(-1) || '')?.[1]
+  expect(id).toBeTruthy()
+  await page.getByTestId('agent-switch').tap()
+  await expect(page.locator(`[data-testid=agent-session][data-id=${id}]`)).toBeVisible()
+  await expect(page.locator(`[data-testid=agent-session][data-id=${id}] .kd`)).toHaveText(/claude/i)
+  await page.getByTestId('agent-close-session').tap()
+  await page.getByTestId('agent-switch').tap()
+  await expect(page.locator(`[data-testid=agent-session][data-id=${id}]`)).toHaveCount(0)
+  await app.agent.close.tap()
+})

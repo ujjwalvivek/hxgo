@@ -38,6 +38,8 @@
     ['next buffer', 'swipe left', () => editor.cycleBuffer(1)], ['previous buffer', 'swipe right', () => editor.cycleBuffer(-1)],
     ['toggle haptics', '', () => { ui.haptics = !ui.haptics; editor.msg = { level: 'info', text: `haptics ${ui.haptics ? 'on' : 'off'}`, at: Date.now() } }],
     ['toggle theme (paper, rose)', '', () => { ui.theme = ui.theme === 'rose' ? 'paper' : 'rose'; editor.msg = { level: 'info', text: `theme ${ui.theme}`, at: Date.now() } }],
+    ['markdown preview', '', () => (app.preview = true)],
+    ['server log', ':log-open', () => editor.command('log-open')],
     ['hover docs', '', () => editor.cmd('hover')], ['goto definition', 'gd', run('goto_definition')],
     ['reload file', ':reload', () => editor.command('reload')], ['close buffer', ':bc', () => editor.command('bc')],
   ]

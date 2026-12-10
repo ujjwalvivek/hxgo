@@ -205,6 +205,26 @@ fn reload_on_disk_change() {
 }
 
 #[test]
+fn unwrapmd_joins_prose_in_the_file_or_the_selection() {
+    let none = |_: &str, _: bool| -> Result<std::path::PathBuf, String> { Err("no".into()) };
+    // a Markdown file with no selection: the whole buffer, one undoable change
+    let mut f = fixture("notes.md", "# Title\n\none\ntwo\n\n- a\n- b\n");
+    let out = f.ed.command("unwrapmd", &none);
+    assert!(out.msgs[0].1.starts_with("unwrapped"), "{:?}", out.msgs);
+    assert_eq!(text(&f.ed), "# Title\n\none two\n\n- a\n- b\n");
+    run(&mut f.ed, &["undo"]);
+    assert_eq!(text(&f.ed), "# Title\n\none\ntwo\n\n- a\n- b\n");
+    // anything else needs a selection
+    let mut g = fixture("a.txt", "one\ntwo\nthree\n");
+    let out = g.ed.command("unwrapmd", &none);
+    assert_eq!(out.msgs[0].0, Level::Error);
+    run(&mut g.ed, &["extend_line_below", "extend_line_below"]);
+    let out = g.ed.command("unwrap-md", &none);
+    assert!(out.msgs[0].1.starts_with("unwrapped"), "{:?}", out.msgs);
+    assert_eq!(text(&g.ed), "one two\nthree\n");
+}
+
+#[test]
 fn save_refuses_a_file_another_editor_changed() {
     // helide-web (or anything else) saved the file after hxgo read it: :w must not overwrite
     // their version, :w! does, and :reload takes theirs instead.

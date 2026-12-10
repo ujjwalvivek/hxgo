@@ -21,6 +21,8 @@
   import Elsewhere from './components/Elsewhere.svelte'
   import Complete from './components/Complete.svelte'
   import Hover from './components/Hover.svelte'
+  import ImageViewer from './components/ImageViewer.svelte'
+  import Preview from './components/Preview.svelte'
   import FindBar from './components/FindBar.svelte'
 
   ui.boot()
@@ -100,7 +102,20 @@
     if (Date.now() - st < 600 && Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.4) { tick(); editor.cycleBuffer(dx < 0 ? 1 : -1) }
   }
   $effect(() => setHaptics(ui.haptics))
-  $effect(() => agentTerm.useAgent(ui.agent))
+  $effect(() => agentTerm.useSession(ui.agentId, ui.agent))
+  // a link straight to a file: ?file=project/path[:line[:col]] (Harbour, notes, an agent's message).
+  // Opened once the editor is connected, then dropped from the address so a reload doesn't repeat it.
+  let deep = (() => {
+    const f = new URLSearchParams(location.search).get('file')
+    const m = f && /^(.+?)(?::(\d+))?(?::(\d+))?$/.exec(f.trim())
+    return m ? { path: m[1].replace(/^\/+/, ''), line: m[2] ? Number(m[2]) - 1 : undefined, col: m[3] ? Number(m[3]) : undefined } : null
+  })()
+  $effect(() => {
+    if (!deep || !editor.view) return
+    const d = deep; deep = null
+    app.openFile(d.path, d.line, d.col)
+    const u = new URL(location.href); u.searchParams.delete('file'); history.replaceState(null, '', u)
+  })
   $effect(() => { const t = setTheme(ui.theme); for (const x of [term, agentTerm]) if (x.term) x.term.options.theme = TERM[t] })
   function codeTap() { if (mode === 'insert' && !app.sheet && !keyboardFocused()) focusKeyboard(editorSink) }
 
@@ -134,6 +149,8 @@
     {#if app.sheet === 'files'}<Panel />{/if}
     <Terminal shown={app.sheet === 'term'} />
     <Agent shown={app.sheet === 'agent'} />
+    <ImageViewer />
+    <Preview />
     {#if toastShown}<button class="toast {toastShown.level}" onclick={() => (toastShown = null)}>{toastShown.text}</button>{/if}
   </div>
   <!-- the same band under every view: room for the home-indicator swipe, so keys never sit on the

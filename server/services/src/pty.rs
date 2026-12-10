@@ -102,6 +102,9 @@ pub struct Shell {
     tx: broadcast::Sender<Out>,
     /// Last directory the shell reported (OSC 7), so a restart reopens it there.
     cwd: Mutex<PathBuf>,
+    /// Last window title the program set (OSC 0 / 2): claude's conversation summary, opencode's
+    /// session, fish's folder or command. The phone's session lists show it.
+    name: Mutex<String>,
     /// Output arrived since the scrollback was last saved to disk.
     dirty: AtomicBool,
     /// A client attached before: its terminal answered the queries in the replay buffer.
@@ -366,6 +369,7 @@ impl Shells {
             buf: Mutex::new(VecDeque::from(strip_queries(&preload))),
             tx,
             cwd: Mutex::new(cwd.clone()),
+            name: Mutex::new(String::new()),
             dirty: AtomicBool::new(true),
             attached: AtomicBool::new(false),
             modes: Mutex::new(Modes::default()),
@@ -410,6 +414,9 @@ impl Shell {
         self.dirty.store(true, Ordering::SeqCst);
         if let Some(dir) = osc7_dir(data) {
             *self.cwd.lock().unwrap() = dir;
+        }
+        if let Some(t) = osc_title(data) {
+            *self.name.lock().unwrap() = t;
         }
     }
 
@@ -463,6 +470,20 @@ impl Shell {
 }
 
 /// The last `ESC ] 7 ; file://host/path` (current directory) in a chunk, if it names a folder.
+/// The last window title in `data` (OSC 0 or 2), cleaned: leading status glyphs (claude's spinner,
+/// ✳ and the like) and spaces go. None when there is none, or it's empty after that.
+fn osc_title(data: &[u8]) -> Option<String> {
+    let start = [b"\x1b]0;".as_slice(), b"\x1b]2;".as_slice()]
+        .iter()
+        .filter_map(|m| data.windows(m.len()).rposition(|w| w == *m).map(|i| i + m.len()))
+        .max()?;
+    let rest = &data[start..];
+    let end = rest.iter().position(|&b| b == 0x1b || b == 0x07)?;
+    let t = String::from_utf8_lossy(&rest[..end]);
+    let t = t.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '~' && c != '.').trim();
+    (!t.is_empty()).then(|| t.chars().take(80).collect())
+}
+
 fn osc7_dir(data: &[u8]) -> Option<PathBuf> {
     const MARK: &[u8] = b"\x1b]7;file://";
     let start = data.windows(MARK.len()).rposition(|w| w == MARK)? + MARK.len();
@@ -704,7 +725,7 @@ async fn list(State(s): State<S>) -> Json<Value> {
     let map = s.shells.map.lock().unwrap();
     let mut v: Vec<Value> = map
         .values()
-        .map(|sh| json!({ "id": sh.id, "kind": sh.kind.name(), "project": sh.project, "title": sh.title, "alive": sh.alive.load(Ordering::SeqCst) }))
+        .map(|sh| json!({ "id": sh.id, "kind": sh.kind.name(), "project": sh.project, "title": sh.title, "name": sh.name.lock().unwrap().clone(), "alive": sh.alive.load(Ordering::SeqCst) }))
         .collect();
     v.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Json(Value::Array(v))
@@ -731,6 +752,15 @@ async fn kill(State(s): State<S>, Json(b): Json<KillB>) -> ApiResult<Json<Value>
 mod tests {
     use super::*;
     use hxgo_common::Config;
+
+    #[test]
+    fn titles() {
+        assert_eq!(osc_title(b"x\x1b]0;\xe2\x9c\xb3 Fix the parser\x07y").as_deref(), Some("Fix the parser"));
+        assert_eq!(osc_title(b"\x1b]2;one\x1b\\ \x1b]0;two\x07").as_deref(), Some("two"));
+        assert_eq!(osc_title(b"\x1b]0;~/code\x07").as_deref(), Some("~/code"));
+        assert_eq!(osc_title(b"\x1b]0; \x07"), None);
+        assert_eq!(osc_title(b"no title"), None);
+    }
 
     #[test]
     fn osc7_cwd() {

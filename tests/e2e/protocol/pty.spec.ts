@@ -154,6 +154,21 @@ test('/api/shells lists shells; kill ends one', async ({ api }) => {
   await expect.poll(() => p.closed, { timeout: 5000 }).toBe(true)
 })
 
+test('a shell\'s window title comes back as its name', async ({ api }) => {
+  test.skip(WIN, 'fish sets its title; the pwsh profile does not')
+  const id = newId('name')
+  const p = await Pty.open(id, 'alpha')
+  try {
+    await p.ready()
+    await p.run("printf '\\033]0;my e2e title\\007'")
+    await expect.poll(async () => (await api.get('/api/shells')).find((s: any) => s.id === id)?.name, { timeout: 5000 }).toMatch(/my e2e title|alpha/)
+  } finally {
+    p.close()
+    // at most 12 terminals live: don't leave this one taking a slot
+    await api.post('/api/shells/kill', { id }).catch(() => {})
+  }
+})
+
 test('two shells are independent', async () => {
   const a = await Pty.open(newId('indep-a'), 'alpha')
   const b = await Pty.open(newId('indep-b'), 'beta')

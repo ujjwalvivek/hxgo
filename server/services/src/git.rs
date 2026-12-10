@@ -27,6 +27,13 @@ pub fn routes() -> Router<S> {
         .route("/api/repos", get(repos))
         .route("/api/git/stage", post(stage))
         .route("/api/git/unstage", post(unstage))
+        .route("/api/git/discard", post(discard))
+        .route("/api/git/hunks", get(hunks))
+        .route("/api/git/hunk", post(hunk))
+        .route("/api/git/branches", get(branches))
+        .route("/api/git/checkout", post(checkout))
+        .route("/api/git/stash", post(stash))
+        .route("/api/git/show", get(show))
         .route("/api/git/commit", post(commit))
         .route("/api/git/push", post(push))
         .route("/api/git/fetch", post(fetch))
@@ -290,8 +297,15 @@ async fn status(State(s): State<S>, Query(q): Query<ProjectQ>) -> ApiResult<Json
             }
         }
     }
+    let mut stashes = Vec::new();
+    let o = run(&dir, &["stash", "list", "--format=%gd%x1f%s"], None).await?;
+    for l in o.stdout.lines() {
+        if let Some((r, subject)) = l.split_once('\u{1f}') {
+            stashes.push(json!({ "ref": r, "subject": subject }));
+        }
+    }
     Ok(Json(json!({ "branch": st.branch, "upstream": st.upstream, "ahead": st.ahead,
-                    "behind": st.behind, "files": files, "log": log })))
+                    "behind": st.behind, "files": files, "log": log, "stashes": stashes })))
 }
 
 /// Git repos among the projects (depth 1 under the root), for the Git panel's repo picker.
@@ -368,6 +382,39 @@ async fn unstage(State(s): State<S>, Json(b): Json<PathsB>) -> ApiResult<Json<Va
     Ok(done(&s, &b.project, json!({ "ok": true })))
 }
 
+/// Throw away a file's changes, staged and unstaged: back to HEAD, or gone if HEAD doesn't have it.
+/// Never loses work outright: the current file is copied into `<project>/.hxgo-trash/` first.
+async fn discard(State(s): State<S>, Json(b): Json<PathsB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    let paths = rel_paths(&b.paths)?;
+    if paths.iter().any(|p| p == ".") {
+        return Err(bad("discard takes files, not the whole repository"));
+    }
+    let head = has_head(&dir).await;
+    let trash = dir.join(hxgo_common::TRASH);
+    for rel in &paths {
+        let file = dir.join(rel);
+        if file.is_file() {
+            std::fs::create_dir_all(&trash)?;
+            let _ = std::fs::write(trash.join(".gitignore"), "*\n");
+            let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            std::fs::copy(&file, trash.join(format!("{}-{name}", crate::util::now_ms())))?;
+        }
+        let spec = format!("HEAD:{rel}");
+        let in_head = head && run(&dir, &["cat-file", "-e", &spec], None).await.map(|o| o.ok).unwrap_or(false);
+        if in_head {
+            must(&dir, &["restore", "--source=HEAD", "--staged", "--worktree", "--", rel], None).await?;
+        } else {
+            // new: drop it from the index if it's there, then from the working tree (the copy is in the trash)
+            let _ = run(&dir, &["rm", "-q", "--cached", "--ignore-unmatch", "--", rel], None).await;
+            if file.is_file() {
+                std::fs::remove_file(&file)?;
+            }
+        }
+    }
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
 async fn commit(State(s): State<S>, Json(b): Json<CommitB>) -> ApiResult<Json<Value>> {
     let dir = project(&s, &b.project)?;
     if b.message.trim().is_empty() {
@@ -427,9 +474,240 @@ async fn diff(State(s): State<S>, Query(q): Query<DiffQ>) -> ApiResult<Json<Valu
     Ok(Json(json!({ "diff": text })))
 }
 
+// --- hunks, like helide's git panel ------------------------------------------------------------
+
+/// A unified diff cut into hunks; each carries the file header so `git apply` takes it on its own.
+pub fn split_hunks(diff: &str) -> Vec<Value> {
+    let mut header = String::new();
+    let mut out = Vec::new();
+    let mut cur: Option<(String, Vec<String>)> = None;
+    let flush = |cur: &mut Option<(String, Vec<String>)>, header: &str, out: &mut Vec<Value>| {
+        if let Some((h, lines)) = cur.take() {
+            let mut patch = String::from(header);
+            patch.push_str(&h);
+            patch.push('\n');
+            for l in &lines {
+                patch.push_str(l);
+                patch.push('\n');
+            }
+            out.push(json!({ "header": h, "lines": lines, "patch": patch }));
+        }
+    };
+    for line in diff.lines() {
+        if line.starts_with("diff --git ") {
+            flush(&mut cur, &header, &mut out);
+            header.clear();
+        }
+        if line.starts_with("@@") {
+            flush(&mut cur, &header, &mut out);
+            cur = Some((line.to_string(), Vec::new()));
+        } else if let Some((_, lines)) = cur.as_mut() {
+            lines.push(line.to_string());
+        } else {
+            header.push_str(line);
+            header.push('\n');
+        }
+    }
+    flush(&mut cur, &header, &mut out);
+    out
+}
+
+async fn hunks(State(s): State<S>, Query(q): Query<DiffQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    let path = rel_paths(std::slice::from_ref(&q.path))?.remove(0);
+    let unstaged = run(&dir, &["diff", "-U3", "--no-ext-diff", "--", &path], None).await?.stdout;
+    let staged = run(&dir, &["diff", "--cached", "-U3", "--no-ext-diff", "--", &path], None).await?.stdout;
+    Ok(Json(json!({ "unstaged": split_hunks(&unstaged), "staged": split_hunks(&staged) })))
+}
+
+#[derive(Deserialize)]
+struct HunkB {
+    project: String,
+    patch: String,
+    /// "stage" or "unstage"
+    action: String,
+}
+
+async fn hunk(State(s): State<S>, Json(b): Json<HunkB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    if !b.patch.starts_with("diff --git ") || !b.patch.contains("\n@@") {
+        return Err(bad("not a hunk from /api/git/hunks"));
+    }
+    let args: &[&str] = match b.action.as_str() {
+        "stage" => &["apply", "--cached", "--whitespace=nowarn", "-"],
+        "unstage" => &["apply", "--cached", "-R", "--whitespace=nowarn", "-"],
+        a => return Err(bad(format!("unknown hunk action {a:?} (stage | unstage)"))),
+    };
+    must(&dir, args, Some(&b.patch)).await?;
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+// --- branches and stash ------------------------------------------------------------------------
+
+/// Local branches, most recent first, then remote branches that have no local branch yet.
+async fn branches(State(s): State<S>, Query(q): Query<ProjectQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    let st = read_status(&dir).await?;
+    let o = run(&dir, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)%1f%(upstream:short)%1f%(committerdate:unix)", "refs/heads", "refs/remotes"], None).await?;
+    let mut local = Vec::new();
+    let mut remote = Vec::new();
+    let mut names = std::collections::HashSet::new();
+    for l in o.stdout.lines() {
+        let f: Vec<&str> = l.split('\u{1f}').collect();
+        if f.len() != 3 {
+            continue;
+        }
+        let when = ago(f[2].parse().unwrap_or(0));
+        if let Some(n) = f[0].strip_prefix("refs/heads/") {
+            names.insert(n.to_string());
+            local.push(json!({ "name": n, "upstream": (!f[1].is_empty()).then_some(f[1]), "when": when, "current": n == st.branch }));
+        } else if let Some(n) = f[0].strip_prefix("refs/remotes/") {
+            if !n.ends_with("/HEAD") {
+                remote.push((n.to_string(), when));
+            }
+        }
+    }
+    // a remote branch is offered only when no local branch has its short name
+    let remote: Vec<Value> = remote
+        .into_iter()
+        .filter(|(n, _)| !names.contains(n.split_once('/').map(|x| x.1).unwrap_or(n)))
+        .map(|(n, when)| json!({ "name": n, "when": when, "remote": true }))
+        .collect();
+    Ok(Json(json!({ "current": st.branch, "local": local, "remote": remote })))
+}
+
+#[derive(Deserialize)]
+struct CheckoutB {
+    project: String,
+    branch: String,
+    #[serde(default)]
+    create: bool,
+}
+
+/// Switch branches (a remote one becomes a local branch tracking it), or create one from here.
+/// git refuses when uncommitted changes would be overwritten; that comes back as the error.
+async fn checkout(State(s): State<S>, Json(b): Json<CheckoutB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    let name = b.branch.trim();
+    if name.is_empty() || name.starts_with('-') {
+        return Err(bad("branch name"));
+    }
+    if b.create {
+        must(&dir, &["check-ref-format", "--branch", name], None).await.map_err(|_| bad(format!("{name:?} is not a valid branch name")))?;
+        must(&dir, &["switch", "-c", name], None).await?;
+    } else if let Some((_, short)) = name.split_once('/').filter(|_| !dir.join(".git/refs/heads").join(name).exists()) {
+        // origin/feature -> a local "feature" tracking it
+        let o = run(&dir, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/{name}")], None).await?;
+        if o.ok {
+            must(&dir, &["switch", "-c", short, "--track", name], None).await?;
+        } else {
+            must(&dir, &["switch", name], None).await?;
+        }
+    } else {
+        must(&dir, &["switch", name], None).await?;
+    }
+    s.ctx.publish(Event::FsChanged { paths: vec![dir.clone()] });
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct StashB {
+    project: String,
+    /// "push" (everything, untracked included) or "pop" (the latest)
+    action: String,
+    message: Option<String>,
+}
+
+async fn stash(State(s): State<S>, Json(b): Json<StashB>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &b.project)?;
+    match b.action.as_str() {
+        "push" => {
+            let msg = b.message.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("hxgo");
+            must(&dir, &["stash", "push", "-u", "-m", msg], None).await?;
+        }
+        "pop" => {
+            must(&dir, &["stash", "pop"], None).await?;
+        }
+        a => return Err(bad(format!("unknown stash action {a:?} (push | pop)"))),
+    }
+    s.ctx.publish(Event::FsChanged { paths: vec![dir.clone()] });
+    Ok(done(&s, &b.project, json!({ "ok": true })))
+}
+
+// --- one commit ----------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct ShowQ {
+    project: String,
+    hash: String,
+    /// With a path: that file's diff in the commit. Without: the commit's message and files.
+    path: Option<String>,
+}
+
+async fn show(State(s): State<S>, Query(q): Query<ShowQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    if !(4..=40).contains(&q.hash.len()) || !q.hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad("hash: 4 to 40 hex digits"));
+    }
+    if let Some(path) = q.path.as_deref().filter(|p| !p.is_empty()) {
+        let path = rel_paths(&[path.to_string()])?.remove(0);
+        let o = must(&dir, &["show", "--format=", "--no-ext-diff", &q.hash, "--", &path], None).await?;
+        return Ok(Json(json!({ "diff": o.stdout })));
+    }
+    let o = must(&dir, &["show", "-s", "--format=%H%x1f%an%x1f%ct%x1f%s%x1f%b", &q.hash], None).await?;
+    let f: Vec<&str> = o.stdout.splitn(5, '\u{1f}').collect();
+    if f.len() < 5 {
+        return Err(bad("unexpected git show output"));
+    }
+    // first parent only for merges, so a merge lists what it brought in
+    let stat = must(&dir, &["show", "--format=", "--numstat", "-M", "--first-parent", "-m", &q.hash], None).await?;
+    let names = must(&dir, &["show", "--format=", "--name-status", "-M", "--first-parent", "-m", &q.hash], None).await?;
+    let status: HashMap<String, String> = names
+        .stdout
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split('\t');
+            let st = it.next()?.chars().next()?.to_string();
+            let path = it.last()?.to_string();
+            Some((path, st))
+        })
+        .collect();
+    let files: Vec<Value> = stat
+        .stdout
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            let (a, d, p) = (it.next()?, it.next()?, it.next()?);
+            // a rename is "old => new" or "dir/{old => new}"; keep the new path
+            let path = if let (Some(open), Some(close)) = (p.find('{'), p.find('}')) {
+                let inner = &p[open + 1..close];
+                let new = inner.split(" => ").last().unwrap_or(inner);
+                format!("{}{}{}", &p[..open], new, &p[close + 1..]).replace("//", "/")
+            } else {
+                p.split(" => ").last().unwrap_or(p).to_string()
+            };
+            let st = status.get(&path).cloned().unwrap_or_else(|| "M".into());
+            Some(json!({ "path": path, "status": st, "add": a.parse::<u64>().ok(), "del": d.parse::<u64>().ok() }))
+        })
+        .collect();
+    Ok(Json(json!({
+        "hash": f[0], "author": f[1], "when": ago(f[2].trim().parse().unwrap_or(0)),
+        "subject": f[3], "body": f[4].trim(), "files": files,
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hunks_carry_the_file_header() {
+        let d = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -9 +9 @@\n-z\n+Z\n";
+        let h = split_hunks(d);
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[1]["header"], "@@ -9 +9 @@");
+        assert_eq!(h[1]["patch"], "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -9 +9 @@\n-z\n+Z\n");
+    }
 
     #[test]
     fn porcelain_v2() {

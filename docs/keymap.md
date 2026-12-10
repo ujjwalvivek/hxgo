@@ -185,6 +185,8 @@ What you type appears at once and syncs to the server in the background. With se
 | `:reload` | Reload from disk, discarding your changes |
 | `:new` | New scratch buffer |
 | `:buffers`, `:ls` | List open buffers |
+| `:log-open` | The server's log (its last 400 lines) in a scratch buffer: search and copy it like text. Also "server log" in the quick switcher. |
+| `:unwrapmd`, `:unwrap-md` | helide's: join hard-wrapped Markdown prose into one line per paragraph, in the selection, or the whole file when it is Markdown. `u` undoes it. |
 
 If a file changes on disk, for example because the agent edited it, and you haven't touched it, hxgo reloads it for you. If you have unsaved changes, it warns you instead, and `:reload` takes the version on disk.
 
@@ -214,17 +216,21 @@ Each command folds into a block with its exit status and time. A failed block sh
 
 <p align="center"><img src="media/agent.png" alt="Agent" width="300"></p>
 
-The Agent panel runs the real opencode or claude TUI on the server, from the code folder. Tap the agent's name in the header to switch between them; each keeps its own session. Tap the screen to type, and swipe up or down to scroll it.
+The Agent panel runs the real opencode or claude TUI on the server, from the code folder. Tap the session's name in the header for the list of running sessions, each tagged CLAUDE or OPENCODE and named by the session itself (claude's conversation summary, opencode's session title). Tap one to switch to it; **+ claude** and **+ opencode** start another beside them, and **close this** ends the one you're in. `/new` inside a session still starts a fresh conversation in place. Tap the screen to type, and swipe up or down to scroll it.
 
 ```
-esc  ctrl  tab  ↑  ↓  ←  →  ↵  nl  /  @  !  C-x  C-p  C-c  pgup  pgdn
+esc  ctrl  tab  ↑  ↓  ←  →  ↵  clr  home  end  sel  copy  paste  img  nl  /  @  !  C-x  C-p  C-c  pgup  pgdn
 ```
 
 | Key | Does |
 |---|---|
 | **↵** | Send |
+| **clr**, **home**, **end** | Clear the prompt line, move to its start or end |
+| **sel**, **copy** | Turn swipes into a selection, then copy it to the phone |
+| **paste** | Paste the phone's clipboard. An image on the clipboard goes in as an image. |
+| **img** | Pick photos or images from the phone. They are uploaded to the server and attached to the prompt, the same as dragging an image onto the agent on a desktop. |
 | **nl** | New line in the prompt, without sending |
-| **/**, **@**, **!** | opencode's commands, file mentions and shell |
+| **/**, **@**, **!** | The agent's commands, file mentions and shell |
 | **C-x** | opencode's leader key |
 | **C-p** | Command palette |
 | **C-c** | Interrupt |
@@ -234,5 +240,15 @@ The header has **A-** and **A+** for text size, a restart button, and **editor**
 
 ## Panels
 
-- **Files and Git** (from the left): close with **✕** or by tapping the dimmed editor. In Git, pick the repo at the top, tap a changed file to see its diff, and tap its toggle to stage it.
+- **Files and Git** (from the left): close with **✕** or by tapping the dimmed editor.
+  - Files: on an open folder, **+** names a new file there and the upload button next to it sends files from the phone into that folder (an existing name gets `-1`, `-2`… instead of being overwritten).
+  - At the bottom, one line of code stats for the folder you last opened (or the open file's): the top languages, the file count and what a team would cost. Tap it for the full block, as helide's file tree shows it: lines per language, the team estimate (COCOMO) and the model estimate (LOCOMO), from `scc`.
+  - The search box finds file **names** (fuzzy), or **text** inside files: matching lines grouped by file, in the current repo or (tap the repo name) all of them, regex with smart case like helide's `space /`. Tap a line to open the file there.
+  - Images (png, jpg, gif, webp, svg…) open in a viewer instead of as text. Tap the picture to switch between fitting the screen and its real size.
+  - Git: tap a commit in the history for its message, author and changed files; tap a file for its diff in that commit.
+  - Git: pick the repo at the top, tap a changed file to see its changes as hunks, and **stage** or **unstage** each hunk on its own (the toggle on the row stages the whole file). Under them, **discard changes** takes two taps; a copy of the file goes to `.hxgo-trash/` first.
+  - Tap the branch name for the branch list: tap one to switch to it (a remote one becomes a local branch), or type a name to make a new branch from here. A first push sets the branch's upstream.
+  - **stash** next to the changes puts every change away, untracked files included; the stashed row above them has **pop** to bring it back.
+- **Markdown preview:** on a Markdown file, **preview** in the top bar (or "markdown preview" in the quick switcher) shows it rendered, unsaved edits included, and follows edits while open. Links into the project open the file there (`#L12` goes to line 12); other links open in Safari.
+- **Links:** `https://…:8446/?file=project/path:line:col` (or `http://hxgo.home/?file=…`) opens hxgo at a file. On an iPhone a link opens in Safari, not the home-screen app, and Safari counts as another device.
 - **Terminal** and **Agent** (full screen): go back with **editor** in the header.

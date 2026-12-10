@@ -62,6 +62,7 @@ Only one client is expected; if two connect, both get frames.
 | `{"t":"replace","pattern":"foo","with":"bar","all":false,"seq":N}` | **literal**, case-sensitive replace. `all:false`: the match under the primary selection (else the next one after it, wrapping), then selects the following match. `all:true`: every match in the buffer, one undo step. `seq` counts like `input`. Reply `msg` info "replaced N" (warn "no matches"). |
 | `{"t":"command","line":"w"}` | typed `:` command (table below). |
 | `{"t":"buffers"}` | ask for the buffer list (reply `buffers`). |
+| `{"t":"preview"}` | ask for the current buffer rendered as Markdown (unsaved edits included); reply `{"t":"preview","id","rev","path","html"}` to this connection only. Raw HTML in the file comes back escaped. Relative links become `hxgo-file:<wire path>[#frag]` and relative images `hxgo-img:<wire path>`, resolved against the file's folder and never above its project. |
 | `{"t":"register"}` | ask for the yank register (reply `{"t":"register","text":"…"}`, selections joined by newlines); the phone copies it to its clipboard after `y`. |
 | `{"t":"set_register","text":"…"}` | fill the yank register from the phone's clipboard; `paste_after` / `paste_before` then paste it. |
 | `{"t":"switch","id":N}` | switch to an open buffer by `doc.id` (quick switcher; works for scratch buffers). |
@@ -110,6 +111,9 @@ Registers: one default yank register on the server (yank / delete / change fill 
 ### `:` commands (`command.line`)
 `w` / `write` (save), `w!`, `wq` / `x`, `q` / `close` (close buffer; `q!` discards), `e <path>` / `open <path>`,
 `<number>` (goto line, 1-based), `reload`, `new` (scratch), `buffers` / `ls`, `bn` / `bp` (next/prev buffer),
+`log-open` (the server's last 400 log lines in a scratch buffer, like Helix's `:log-open`),
+`unwrapmd` / `unwrap-md` (helide's: join hard-wrapped Markdown prose in the selections, or the whole buffer of a Markdown
+file; one undo step),
 `set …` is client-side, ignored. `w <path>` / `wq <path>` save to a new path (e.g. a scratch buffer). Paths go through
 `Ctx::safe_path` (writes into `.git` are refused).
 Errors come back as `msg` with level `error`.
@@ -230,6 +234,26 @@ Errors: non-2xx with `{"error":"…"}`.
 - `GET /api/find?q=mai&project=notes-cli&limit=50` → fuzzy (nucleo) over all non-ignored files of the project
   (or across all projects + project names when `project` is omitted):
   `{"items":[{"path":"notes-cli/src/main.rs","score":123,"indices":[4,5,6]}]}` (`indices` = matched char positions in `path` for highlighting).
+- `GET /api/grep?q=needle&project=notes-cli&limit=200` → text inside files, through ripgrep (like helide's `space /`):
+  a regex with smart case, or the plain text when `q` isn't a valid regex (`"literal":true`). Honors `.gitignore`,
+  skips `.git`, `target`, `node_modules` and the trash, at most 20 lines per file and `limit` lines (1-1000), 8 s.
+  Without `project` it searches every project.
+  `{"items":[{"path":"notes-cli/src/main.rs","line":4,"col":10,"text":"    let x = needle();","ranges":[[12,18]]}],"truncated":false,"literal":false}`
+  (`line` 0-based; `col` and `ranges` in UTF-16 units of `text`). 501 when the server has no `rg`.
+- `GET /api/raw?path=proj/img/logo.png` → the file's bytes with an image content type (png, jpg, gif, webp, avif,
+  bmp, ico, svg; anything else `application/octet-stream`), at most 25 MB, with
+  `Content-Security-Policy: … sandbox` so a file can never run as a page on hxgo's origin. The image viewer fetches it
+  with the `X-Hxgo` header and shows it from a blob URL.
+- `POST /api/upload?name=photo.png[&to=proj/dir]` with the file as the body (at most 25 MB): `to` puts it in that
+  project folder, never overwriting (`photo-1.png`…), reply `{"wire","size"}`. Without `to` it goes to
+  `<data>/uploads/<ms>-<name>` for the agents, reply `{"path":"/abs/…","size"}`; uploads older than 7 days are removed.
+  The name is cut to its last part, with anything but letters, digits, `-`, `_` and `.` turned into `-`.
+  The Agent panel pastes the absolute path as a bracketed paste: claude shows `[Image #1]`, opencode `[Image 1]`.
+- `GET /api/stats?path=proj[/dir]` → code stats of a folder from `scc`, the same numbers helide's file tree shows:
+  `{"langs":[{"name":"Rust","code":4198}],"files":18,"code":4578,"bytes":202366,"cost":135389.1,"months":6.43,"people":1.87,"llmCost":3.04,"llmSeconds":1987.4,"llmReviewHours":0.77}`
+  (`cost`/`months`/`people` are scc's COCOMO estimate for a team, the `llm…` ones its LOCOMO estimate for a model).
+  Build and dependency folders are left out, as in helide (`server/services/src/stats.rs`, keep in step). 422 with the
+  reason when scc is missing or fails.
 - `POST /api/file` `{"path":"proj/src/new.rs"}` creates an empty file (and parents). `POST /api/mkdir` `{"path":…}`.
 - `POST /api/rename` `{"from":…,"to":…}`, `POST /api/delete` `{"path":…}` (moves to recycle-ish `.hxgo-trash/` in the project, never hard deletes).
 
@@ -243,6 +267,23 @@ Errors: non-2xx with `{"error":"…"}`.
   `{"branch":"main","upstream":"origin/main","ahead":1,"behind":0,"files":[{"path":"src/main.rs","status":"M","staged":true,"unstaged":false,"add":6,"del":1}],"log":[{"hash":"a3f9c1e","subject":"read file from arg","when":"2h"}]}`
   (`log` = last 10, `when` short relative; `add`/`del` from `git diff --numstat` staged+unstaged combined.)
 - `POST /api/git/stage` `{"project","paths":[…]}` / `POST /api/git/unstage` (same)
+- `POST /api/git/discard` (same) throws away each file's changes, staged and unstaged: back to `HEAD`, or removed
+  (index and disk) when `HEAD` doesn't have it. The current file is copied into `<project>/.hxgo-trash/` first.
+  `.` is refused.
+- `GET /api/git/hunks?project&path` → the file's changes cut into hunks, like helide's git panel:
+  `{"unstaged":[{"header":"@@ -1,2 +1,2 @@","lines":["-a","+A"," b"],"patch":"diff --git …"}],"staged":[…]}`. Each `patch`
+  is the file header plus that hunk, ready for `git apply`.
+- `POST /api/git/hunk` `{"project","patch","action":"stage"|"unstage"}` → `git apply --cached [-R]` with that patch.
+  A `patch` that isn't one of the above is refused.
+- `GET /api/git/branches?project` → `{"current":"main","local":[{"name","upstream","when","current"}],"remote":[{"name":"origin/x","when","remote":true}]}`:
+  local branches newest first, then remote branches with no local branch of the same name.
+- `POST /api/git/checkout` `{"project","branch","create":false}` switches (`origin/x` becomes a local `x` tracking it);
+  `create:true` makes a new branch from here. git's own refusal (uncommitted changes in the way) comes back as the error.
+- `POST /api/git/stash` `{"project","action":"push"|"pop","message"?}`: push takes every change, untracked files
+  included; pop applies the latest. `GET /api/git` lists them as `"stashes":[{"ref":"stash@{0}","subject":"…"}]`.
+- `GET /api/git/show?project&hash` → one commit: `{"hash","author","when","subject","body","files":[{"path","status","add","del"}]}`
+  (a merge lists what it brought in, against its first parent). With `&path=` → `{"diff"}`, that file's change in it.
+- `POST /api/git/push` sets the upstream (`push -u origin HEAD`) on a branch's first push.
 - `POST /api/git/commit` `{"project","message"}` → `{"hash":"…"}`
 - `POST /api/git/push` / `POST /api/git/fetch` / `POST /api/git/pull` `{"project"}` → `{"ok":true,"output":"…"}`
 - `GET /api/git/diff?project=p&path=src/main.rs` → `{"diff":"unified diff text"}`
@@ -280,7 +321,9 @@ All run in a pty with `TERM=xterm-256color`, `COLORTERM=truecolor`.
 and their scrollback to `<data>/terminals/`. On start it respawns each with the same id in that folder, preloaded with
 the old scrollback and a dim `--- hxgo restarted ---` line. Exited or killed terminals are forgotten.
 
-`GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"fish · notes-cli","alive":true}]`
+`GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"fish · notes-cli","name":"~/code/notes-cli","alive":true}]`
+(`name` = the last window title the program set with OSC 0/2: fish's folder or command, claude's conversation summary,
+opencode's session; leading status glyphs stripped. Agent sessions beyond the first of a kind use ids `claude-2`, `opencode-2`…)
 (agents: `kind:"opencode"` or `"claude"`, the same `title`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.
 
 Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize, `{"redraw":true}` (agents only: the server sends a blank screen in the TUI's current modes, then nudges the size so it repaints everything). Binary frames are raw input.
