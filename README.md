@@ -24,6 +24,29 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 
 ## What it does
 
+<table>
+<tr>
+<td width="33%"><img src="docs/media/editor.png" alt="The two-thumb pad"></td>
+<td width="33%"><img src="docs/media/search-text.png" alt="Search inside files"></td>
+<td width="33%"><img src="docs/media/hunks.png" alt="Staging hunks"></td>
+</tr>
+<tr>
+<td><b>Two-thumb pad.</b> The left thumb moves, the right thumb acts; the keyboard stays down until you type.</td>
+<td><b>Search inside files.</b> Matching lines by file, in this repo or all of them. Tap one to open it there.</td>
+<td><b>Git.</b> Stage hunk by hunk, commit or amend, branches, stash, and any commit's details.</td>
+</tr>
+<tr>
+<td width="33%"><img src="docs/media/terminal.png" alt="Terminal blocks"></td>
+<td width="33%"><img src="docs/media/agent-sessions.png" alt="Agent sessions"></td>
+<td width="33%"><img src="docs/media/preview.png" alt="Markdown preview"></td>
+</tr>
+<tr>
+<td><b>Terminal.</b> fish on the server; each command folds into a block that passes or fails.</td>
+<td><b>Agents.</b> claude and opencode in one tap, several sessions named by themselves, images into the prompt.</td>
+<td><b>Markdown preview.</b> The open file rendered, unsaved edits included.</td>
+</tr>
+</table>
+
 **The editor.** Real Helix behaviour from `helix-core`: motions, multiple selections, text objects, undo, tree-sitter highlighting for about 20 languages.
 - A two-thumb pad: the left thumb moves, the right thumb acts, and the keyboard stays down until you type.
 - `A-o` grows the selection up the syntax tree, from string to call to closure, and the status bar names what's selected.
