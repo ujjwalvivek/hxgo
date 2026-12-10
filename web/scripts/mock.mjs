@@ -61,7 +61,7 @@ function frame(client) {
   for (let n = ed.top; n < Math.min(ed.lines.length, ed.top + ed.rows + 8); n++)
     lines.push({ n, text: ed.lines[n], hl: hl(ed.lines[n]), diff: n >= 7 && n <= 12 ? 'add' : n === 3 ? 'mod' : null, diag: n === 4 ? 'warning' : null })
   const sels = ed.sel ? [{ l: ed.sel.l, from: ed.sel.from, to: ed.sel.to }] : []
-  return { t: 'frame', ack: ed.acks[client] || 0, doc: { id: 1, rev: ed.rev, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, lang: 'rust', lines: ed.lines.length },
+  return { t: 'frame', ack: ed.acks[client] || 0, doc: { id: 1, rev: ed.rev, path: ed.path, name: path.basename(ed.path), project: ed.path.split('/')[0], modified: ed.modified, lang: /\.md$/.test(ed.path) ? 'markdown' : /\.toml$/.test(ed.path) ? 'toml' : 'rust', lines: ed.lines.length },
     mode: ed.mode, top: ed.top, lines, sels, cursors: [{ l: ed.cur.l, c: ed.cur.c, primary: true }],
     status: { pos: `${ed.cur.l + 1}:${ed.cur.c + 1}`, sel: ed.sel ? (ed.sel.whole ? 'line' : lvl[ed.level] || '') : '', sels: 1, msg: ed.msg, diags: { e: 0, w: 1 }, search: ed.search ? (() => { const all = mm(); const i = all.findIndex(([l, c]) => l === ed.cur.l && c === ed.cur.c); return { pattern: ed.raw, index: i + 1, total: all.length } })() : null, lsp: ed.path.endsWith('.rs') ? { name: 'rust-analyzer', state: 'ready', detail: '', progress: '' } : { name: 'taplo', state: 'none', detail: 'cargo install taplo-cli --features lsp' } },
     diags: [{ l: 4, from: 8, to: 12, sev: 'warning', msg: '`path` could be a &str const' }] }
@@ -218,7 +218,23 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/repos') return json(res, { root: ROOT, repos: [{ name: 'notes-cli', branch: 'main', upstream: 'origin/main', ahead: 1, behind: 0, changes: git.files.length, modified: Date.now() }, { name: 'weather-bot', branch: 'dev', upstream: null, ahead: 0, behind: 2, changes: 0, modified: Date.now() - 9e6 }] })
   if (p === '/api/tree') return json(res, tree(q.project))
   if (p === '/api/stats') return json(res, { langs: [{ name: 'Rust', code: 1284 }, { name: 'TOML', code: 31 }, { name: 'Markdown', code: 22 }], files: 9, code: 1337, bytes: 48210, cost: 38211, months: 3.1, people: 1.1, llmCost: 0.92, llmSeconds: 610, llmReviewHours: 0.21 })
-  if (p === '/api/git/hunks') return json(res, { unstaged: [], staged: [] })
+  if (p === '/api/git/hunks') {
+    const hd = 'diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n'
+    const h1 = ['@@ -5,7 +5,8 @@ fn main() -> anyhow::Result<()> {', '     let text = fs::read_to_string(path)', '         .map_err(|e| anyhow!("read: {e}"))?;', '-    for line in text.lines() {', '+    let reverse = std::env::args().any(|a| a == "--reverse");', '+    let mut lines: Vec<&str> = text.lines().collect();']
+    const h2 = ['@@ -12,3 +13,7 @@', '+    if reverse {', '+        lines.reverse();', '+    }', '+    for line in lines {', '         println!("{line}");']
+    const mk = (h) => ({ header: h[0], lines: h.slice(1), patch: hd + h.join('\n') + '\n' })
+    return json(res, q.path === 'src/main.rs' ? { unstaged: [mk(h2)], staged: [mk(h1)] } : { unstaged: [], staged: [] })
+  }
+  if (p === '/api/git/show') {
+    if (q.path) return json(res, { diff: DIFF })
+    return json(res, { hash: (q.hash + '0'.repeat(40)).slice(0, 40), author: 'ujjwalvivek', when: '2h', subject: 'read file from arg', body: 'The notes file comes from the first argument now,\nfalling back to notes.txt.', files: [{ path: 'src/main.rs', status: 'M', add: 6, del: 1 }, { path: 'README.md', status: 'M', add: 3, del: 0 }] })
+  }
+  if (p === '/api/grep') {
+    const items = []
+    for (const [path, text] of Object.entries(FILES)) text.split('\n').forEach((line, i) => { const at = line.indexOf(q.q); if (q.q && at >= 0) items.push({ path, line: i, col: at, text: line, ranges: [[at, at + q.q.length]] }) })
+    return json(res, { items: items.slice(0, 50), truncated: false, literal: false })
+  }
+  if (p === '/api/raw') { const f = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'media', 'png', 'hxgo-mark-1024.png'); res.writeHead(200, { 'content-type': 'image/png' }); return res.end(fs.readFileSync(f)) }
   if (p === '/api/find') {
     const s = q.q.toLowerCase(), items = []
     for (const f of [...Object.keys(FILES), ...projects.map((x) => x.name)]) { const idx = []; let j = 0; for (let i = 0; i < f.length && j < s.length; i++) if (f[i].toLowerCase() === s[j]) { idx.push(i); j++ } if (j === s.length) items.push({ path: f, score: 100 - f.length, indices: idx }) }
@@ -241,7 +257,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, { items: items.slice(0, b.limit || 40) })
   }
   if (p === '/api/state') { if (req.method === 'GET') return json(res, uiState); const b = await body(req); if (req.method === 'PUT') uiState = b; else for (const [k, v] of Object.entries(b)) v === null ? delete uiState[k] : (uiState[k] = v); return json(res, { ok: true }) }
-  if (p === '/api/shells') return json(res, [...shells.values()].map((s) => ({ id: s.id, project: 'notes-cli', title: 'pwsh · notes-cli', alive: true })))
+  if (p === '/api/shells') return json(res, [...[...shells.values()].map((s) => ({ id: s.id, kind: 'pwsh', project: 'notes-cli', title: 'fish · notes-cli', name: '~/code/notes-cli', alive: true })),
+    { id: 'claude', kind: 'claude', title: 'claude', name: 'Add a --reverse flag to notes-cli', alive: true },
+    { id: 'claude-2', kind: 'claude', title: 'claude', name: 'Write the release notes', alive: true },
+    { id: 'agent', kind: 'opencode', title: 'opencode', name: 'Review src/store.rs', alive: true }])
   if (p === '/api/shells/kill') { shells.delete((await body(req)).id); return json(res, { ok: true }) }
   if (p.startsWith('/api/')) return json(res, { ok: true })
   if (p === '/agent/event') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }); res.write('data: {"type":"server.connected","properties":{}}\n\n'); sseClients.add(res); req.on('close', () => sseClients.delete(res)); return }
@@ -293,6 +312,7 @@ server.on('upgrade', (req, sock, head) => {
         else if (m.t === 'cmd' && m.name === 'hover') return ws.send(JSON.stringify({ t: 'hover', text: '```rust\nlet path: &str\n```\nA string slice. The file the notes are read from.' }))
         else if (m.t === 'switch') { const pth = m.id === 2 ? 'notes-cli/Cargo.toml' : 'notes-cli/src/main.rs'; ed.path = pth; ed.lines = (FILES[pth] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
         else if (m.t === 'open') { ed.path = m.path; ed.lines = (FILES[m.path] || '').replace(/\n$/, '').split('\n'); ed.cur = { l: m.line || 0, c: 0 }; ed.top = 0; ed.sel = null; ed.rev++; clamp() }
+        else if (m.t === 'preview') return ws.send(JSON.stringify({ t: 'preview', id: 1, rev: ed.rev, path: ed.path, html: '<h1>notes-cli</h1><p>Prints your notes file, one note per line. A tiny example project for <strong>hxgo</strong>.</p><h2>Usage</h2><pre><code>notes-cli [--reverse] [path]</code></pre><ul><li><code>--reverse</code> prints the newest note first</li><li>the path defaults to <code>notes.txt</code></li></ul><blockquote>See <a href="hxgo-file:notes-cli/src/main.rs">src/main.rs</a> for how it reads the file.</blockquote><table><thead><tr><th>flag</th><th>does</th></tr></thead><tbody><tr><td>--reverse</td><td>newest first</td></tr></tbody></table>' }))
         else if (m.t === 'buffers') return ws.send(JSON.stringify({ t: 'buffers', items: [{ path: ed.path, name: path.basename(ed.path), modified: ed.modified, current: true }, { path: 'notes-cli/Cargo.toml', name: 'Cargo.toml', modified: false, current: false }] }))
         setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify(frame(client))), Number(process.env.LAG || 60))
       })

@@ -73,6 +73,41 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 </tr>
 </table>
 
+## Reading, searching and the rest
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/search-text.png" alt="Search inside files"></td>
+<td width="33%"><img src="docs/media/preview.png" alt="Markdown preview"></td>
+<td width="33%"><img src="docs/media/image.png" alt="Image viewer"></td>
+</tr>
+<tr>
+<td><b>Search inside files.</b> Matching lines grouped by file, in this repo or all of them, like helide's <code>space /</code>. Tap a line to open it there.</td>
+<td><b>Markdown preview.</b> The open file rendered, unsaved edits included. Links into the project open the file.</td>
+<td><b>Images.</b> Open in a viewer: pinch to zoom, drag to pan, double-tap, swipe down to close.</td>
+</tr>
+<tr>
+<td width="33%"><img src="docs/media/hunks.png" alt="Hunks"></td>
+<td width="33%"><img src="docs/media/commit.png" alt="Commit details"></td>
+<td width="33%"><img src="docs/media/stats.png" alt="Code stats"></td>
+</tr>
+<tr>
+<td><b>Hunks.</b> Stage or unstage each change on its own, discard a file with two taps, stash and pop, switch branches.</td>
+<td><b>Commits.</b> Tap one in the history for its message and files, and a file for its diff. Amend, or undo the last commit while it isn't pushed.</td>
+<td><b>Code stats.</b> helide's scc numbers for the folder in view: lines per language, and what a team or a model would take.</td>
+</tr>
+<tr>
+<td width="33%"><img src="docs/media/agent-sessions.png" alt="Agent sessions"></td>
+<td width="33%"><img src="docs/media/upload.png" alt="Upload sheet"></td>
+<td width="33%"><img src="docs/media/open-files.png" alt="Open files"></td>
+</tr>
+<tr>
+<td><b>Agent sessions.</b> CLAUDE and OPENCODE in one tap, and every session listed under its own name.</td>
+<td><b>Images in.</b> Photos, camera, files or the clipboard, for the agent or a folder. Pasting an image works anywhere.</td>
+<td><b>Open files.</b> Tap the file name for every open file, to switch or close.</td>
+</tr>
+</table>
+
 ## Built to stay out of your way
 
 - **Nothing is lost.** Buffers, unsaved text, selections, terminals and which panel was open all live on the server and survive a page reload or a server restart.
