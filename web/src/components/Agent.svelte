@@ -15,7 +15,10 @@
   let xel = $state(), inp = $state()
   $effect(() => { if (xel) return t.mount(xel) })
   $effect(() => { if (shown) { t.start(); t.refit() } else inp?.blur() })
-  $effect(() => { t.focusInput = () => inp?.focus({ preventScroll: true }); return () => (t.focusInput = null) })
+  // the panel turns visible in the same moment it is asked to focus; if the browser still saw it
+  // hidden and refused, try once more on the next frame (the first, in-gesture try raises iOS's keyboard)
+  const focusField = () => { inp?.focus({ preventScroll: true }); if (inp && document.activeElement !== inp) requestAnimationFrame(() => inp?.focus({ preventScroll: true })) }
+  $effect(() => { t.focusInput = focusField; return () => (t.focusInput = null) })
 
   const size = $derived.by(() => { t.tick; t.fontSize; return t.term ? `${t.term.cols}×${t.term.rows}` : '' })
   // the field sits on opencode's cursor cell and runs to the right edge, one row high

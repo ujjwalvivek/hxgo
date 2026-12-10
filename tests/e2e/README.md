@@ -12,10 +12,10 @@ Playwright suite for hxgo, in two parts:
 
 ## Run
 
-```powershell
+```
 cd tests/e2e
 npm ci
-npx playwright install webkit
+npx playwright install webkit            # or use Helium, below
 npx playwright test                      # everything
 npx playwright test --project=protocol   # server only, no browser
 npx playwright test --project=iphone-15  # one phone size
@@ -23,8 +23,13 @@ npx playwright show-report
 ```
 
 Global setup builds fixture projects (`alpha` git+dirty, `beta` plain, `gamma` git+clean, with bare remotes)
-in a temp folder, then starts `server/target/release/hxgo.exe` (or `debug`) with `HXGO_DEV=1` on port 8799 (8787 refuses dev mode),
-`HXGO_WEB=web/dist`, `HXGO_RUNTIME=server/runtime`. Build first with `./run.ps1 -Dev` (then stop it) or `cargo build`.
+in a temp folder, then starts `server/target/release/hxgo` (or `debug`, or `HXGO_BIN`) with `HXGO_DEV=1` on port 8799
+(8787 refuses dev mode), `HXGO_WEB=web/dist`, `HXGO_RUNTIME=server/runtime`. Build first: `npm run build` in `web/`,
+`cargo build --release -p hxgo` in `server/`, and the grammars (`deploy/deploy.sh` builds them, or
+`cargo run --release -p hxgo-editor --bin hxgo-grammars -- server/runtime`). It never touches the live hxgo on datacenter.
+
+On marchy Playwright's WebKit isn't installed; run the phone projects in Helium with
+`HXGO_E2E_BROWSER=chromium HXGO_E2E_BROWSER_PATH=/opt/helium-browser-bin/helium`.
 Server output goes to `tests/e2e/.state/server.log`.
 
 | env | meaning |
@@ -49,7 +54,9 @@ Clients follow the server's request guard: `X-Hxgo: 1` on every `/api` request a
 `Origin: http://127.0.0.1:<port>` on WebSocket upgrades (`lib/env.ts` `H`, `wsOpts`). `/ws/pty` output is binary frames,
 decoded as streaming UTF-8.
 
-Terminal tests skip on non-Windows (pwsh over ConPTY).
+Terminal tests run against whichever shell hxgo starts: fish on Linux, pwsh on Windows. Each terminal spec keeps a
+small table of the commands per shell; the marks they check are the same (fish puts the command line in `133;C`,
+pwsh sends `633;E`; `lib/pty.ts` `cmdline()` reads either).
 
 ## UI selector contract (`data-testid`)
 
@@ -97,7 +104,7 @@ These are assertions, not facts from the spec. If the server does something else
 
 - Messages on one socket are handled in order, so `{"t":"buffers"}` works as a barrier (`lib/edit.ts` `sync()`).
 - `open` of a path outside the root replies with an `error` msg and keeps the current buffer.
-- Event paths (`fs_changed`, `saved`) are wire paths (`project/rel`), not absolute Windows paths.
+- Event paths (`fs_changed`, `saved`) are wire paths (`project/rel`), not absolute paths.
 - `:new` gives `doc.path: null`; `:w` on it is an `error` msg.
 - `.hxgo-trash/` is hidden from tree and find.
 - Unknown `/api/*` routes are 404 JSON, not the SPA fallback.

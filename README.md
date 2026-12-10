@@ -20,7 +20,7 @@
 
 hxgo turns a phone into a real code editor. It is helide-web's counterpart for the phone: a single Rust program on the home server runs the Helix editing engine, the language servers, git, fish, opencode and claude. The phone opens it over Tailscale as a home-screen app that only draws the screen and sends taps. You edit with two thumbs on an on-screen pad, and the iOS keyboard comes up only when you're typing.
 
-There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Everything lives on the PC, so you can close the app, lose signal or restart the server and come back to exactly where you were.
+There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Everything lives on the server, so you can close the app, lose signal or restart the server and come back to exactly where you were.
 
 ## The editor
 
@@ -33,7 +33,7 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 <tr>
 <td><b>Two-thumb pad.</b> Your left thumb moves, your right thumb acts. Tapping the pad never raises the keyboard.</td>
 <td><b>Grow and shrink.</b> <code>A-o</code> climbs the syntax tree, from string to call to closure to statement, and the status line names what you have selected.</td>
-<td><b>Insert mode.</b> A scrolling row of code keys sits on the iOS keyboard. What you type shows up at once and syncs to the PC in the background.</td>
+<td><b>Insert mode.</b> A scrolling row of code keys sits on the iOS keyboard. What you type shows up at once and syncs to the server in the background.</td>
 </tr>
 </table>
 
@@ -51,7 +51,7 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 <td width="33%"><img src="docs/media/files.png" alt="Files panel"></td>
 </tr>
 <tr>
-<td><b>Quick switcher.</b> One fuzzy search over open buffers, files, repos and commands, ranked on the PC.</td>
+<td><b>Quick switcher.</b> One fuzzy search over open buffers, files, repos and commands, ranked on the server.</td>
 <td><b>Key grid.</b> Every Helix command that doesn't fit on the pad, including text objects.</td>
 <td><b>Files.</b> Every repo in the code folder (the same one helide-web opens), with git markers and fuzzy find.</td>
 </tr>
@@ -74,7 +74,7 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 
 ## Built to stay out of your way
 
-- **Nothing is lost.** Buffers, unsaved text, selections, terminals and which panel was open all live on the PC and survive a page reload or a server restart.
+- **Nothing is lost.** Buffers, unsaved text, selections, terminals and which panel was open all live on the server and survive a page reload or a server restart.
 - **Typing never waits.** Edits made offline are queued on the phone and replayed exactly once when it reconnects. A small counter in the status line shows edits that are still waiting.
 - **One device at a time.** If you open hxgo somewhere else, the first device steps aside, and **use it here** takes it back.
 - **Phone only.** Tablets and desktops get a notice instead of the editor, so they can't take the session from your phone.
@@ -90,7 +90,7 @@ deploy/deploy.sh
 
 It builds the web app, the server and (the first time) the grammars, copies them to `~/Homelab/hxgo` on datacenter, restarts the `hxgo` user service and makes sure `tailscale serve` has it on port 8446. Open `https://datacenter.<tailnet>.ts.net:8446`, or `http://hxgo.home`, in Safari on the phone and choose **Share > Add to Home Screen**.
 
-Read [docs/setup.md](docs/setup.md) for the details, and for the original Windows setup.
+Read [docs/setup.md](docs/setup.md) for the details.
 
 ## Docs
 
@@ -98,7 +98,8 @@ Read [docs/setup.md](docs/setup.md) for the details, and for the original Window
 |---|---|
 | [Setup](docs/setup.md) | Install, build, run, Tailscale, the home screen, language servers, configuration, tests, troubleshooting |
 | [Keymap](docs/keymap.md) | The pad, the key grid, the switcher, the insert row, terminal and agent keys, `:` commands |
-| [Architecture](docs/architecture.md) | How the PC and the phone fit together, persistence, security and the design rules |
+| [Architecture](docs/architecture.md) | How the server and the phone fit together, persistence, security and the design rules |
+| [Ideas](docs/ideas.md) | What hxgo could pick up next, checked against real use |
 | [Protocol](PROTOCOL.md) | The wire protocol, which is the source of truth |
 
 ## Stack

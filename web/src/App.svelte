@@ -43,8 +43,10 @@
       if (screen.kb !== !!kb) { screen.kb = !!kb; if (!kb) { term.refit(); agentTerm.refit() } }
       if ((!kb || scrollY) && !realInput()) scrollTo(0, 0)
     }
-    // iOS reports the closed keyboard late; look again once it has settled
-    const later = () => { f(); setTimeout(f, 80); setTimeout(f, 350) }
+    // iOS reports the closed keyboard late; look again once it has settled. The first look waits a
+    // microtask: focusout also fires while Svelte removes a focused element, and state can't change
+    // in the middle of that teardown (state_unsafe_mutation).
+    const later = () => { queueMicrotask(f); setTimeout(f, 80); setTimeout(f, 350) }
     vv?.addEventListener('resize', f); vv?.addEventListener('scroll', f); addEventListener('resize', f)
     addEventListener('focusin', later); addEventListener('focusout', later); f()
     ui.start(); editor.start(); app.start(); wireHaptics()

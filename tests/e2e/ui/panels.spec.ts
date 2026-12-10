@@ -163,8 +163,15 @@ test.describe('git panel', () => {
   })
 })
 
+// the terminal is fish on Linux and pwsh on Windows: the same checks, each shell's own commands
+const WIN = process.platform === 'win32'
+const T = WIN
+  ? { calc: 'Write-Output (6*7)', fail3: 'cmd /c exit 3', cd: (d: string) => `Set-Location '${d}'`, cdWord: 'Set-Location',
+      boom: 'Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1', ls: 'Get-ChildItem src', echo: (t: string) => `Write-Output ${t}`, clear: 'cls' }
+  : { calc: 'math 6 \\* 7', fail3: 'sh -c "exit 3"', cd: (d: string) => `cd '${d}'`, cdWord: 'cd ',
+      boom: 'echo "error: src/lib.rs:2:5: boom"; false', ls: 'ls src', echo: (t: string) => `echo ${t}`, clear: 'clear' }
+
 test.describe('terminal', () => {
-  test.skip(process.platform !== 'win32', 'pwsh over ConPTY: Windows only')
   test.describe.configure({ timeout: 60_000 })
 
   test('full screen, runs a command, folds it into a ✓ block', async ({ page, app, ed }) => {
@@ -176,9 +183,9 @@ test.describe('terminal', () => {
     expect(b.width).toBeGreaterThanOrEqual(vp.width - 1)
     expect(b.height).toBeGreaterThan(vp.height * 0.9)
     await app.term.input.tap()
-    await page.keyboard.type('Write-Output (6*7)')
+    await page.keyboard.type(T.calc)
     await app.term.run.tap()
-    const block = app.term.blocks.filter({ hasText: 'Write-Output (6*7)' }).last()
+    const block = app.term.blocks.filter({ hasText: T.calc }).last()
     await expect(block).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
     await expect(block).toContainText('42')
   })
@@ -186,9 +193,9 @@ test.describe('terminal', () => {
   test('failing command gets a ✗ block', async ({ page, app }) => {
     await app.key('term').tap()
     await app.term.input.tap()
-    await page.keyboard.type('cmd /c exit 3')
+    await page.keyboard.type(T.fail3)
     await page.keyboard.press('Enter')
-    await expect(app.term.blocks.filter({ hasText: 'cmd /c exit 3' }).last()).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
+    await expect(app.term.blocks.filter({ hasText: T.fail3 }).last()).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
   })
 
   test('tapping a file:line in the output opens it in the editor', async ({ page, app, ed }) => {
@@ -197,10 +204,10 @@ test.describe('terminal', () => {
     await app.term.input.tap()
     // the shell is shared across tests and may sit in another project: refs resolve against the
     // cwd the command started in, so move there with a command of its own first
-    await page.keyboard.type(`Set-Location '${disk('alpha')}'`)
+    await page.keyboard.type(T.cd(disk('alpha')))
     await page.keyboard.press('Enter')
-    await expect(app.term.blocks.filter({ hasText: 'Set-Location' }).last()).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
-    await page.keyboard.type('Write-Output "error: src/lib.rs:2:5: boom"; cmd /c exit 1')
+    await expect(app.term.blocks.filter({ hasText: T.cdWord }).last()).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
+    await page.keyboard.type(T.boom)
     await page.keyboard.press('Enter')
     const block = app.term.blocks.filter({ hasText: 'boom' }).last()
     await expect(block).toHaveAttribute('data-status', 'err', { timeout: 20_000 })
@@ -213,29 +220,29 @@ test.describe('terminal', () => {
   test('ls keeps each name whole at phone width', async ({ page, app }) => {
     await app.key('term').tap()
     await app.term.input.tap()
-    await page.keyboard.type(`Set-Location '${disk('alpha')}'; Get-ChildItem src`)
+    await page.keyboard.type(`${T.cd(disk('alpha'))}; ${T.ls}`)
     await page.keyboard.press('Enter')
-    const block = app.term.blocks.filter({ hasText: 'Get-ChildItem src' }).last()
+    const block = app.term.blocks.filter({ hasText: T.ls }).last()
     await expect(block).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
-    // the stock table starts names past column 50 and wraps them at a phone's ~55 columns
+    // pwsh's stock table starts names past column 50 and wraps them at a phone's ~55 columns
     await expect(block.locator('pre')).toContainText(/(^|\s)lib\.rs(\s|$)/)
   })
 
-  test('each block keeps its own output; cls starts the list over', async ({ page, app }) => {
+  test('each block keeps its own output; clearing starts the list over', async ({ page, app }) => {
     await app.key('term').tap()
     await app.term.input.tap()
     const run = async (cmd: string) => {
       await page.keyboard.type(cmd); await page.keyboard.press('Enter')
       await expect(app.term.blocks.filter({ hasText: cmd }).last()).toHaveAttribute('data-status', 'ok', { timeout: 20_000 })
     }
-    await run('Write-Output blk-aaa')
-    await run('Write-Output blk-bbb')
-    const a = app.term.blocks.filter({ hasText: 'Write-Output blk-aaa' }).last()
+    await run(T.echo('blk-aaa'))
+    await run(T.echo('blk-bbb'))
+    const a = app.term.blocks.filter({ hasText: T.echo('blk-aaa') }).last()
     await expect(a.locator('pre')).toHaveText('blk-aaa')
-    await page.keyboard.type('cls'); await page.keyboard.press('Enter')
+    await page.keyboard.type(T.clear); await page.keyboard.press('Enter')
     await expect(app.term.blocks.filter({ hasText: 'blk-aaa' })).toHaveCount(0)
-    await run('Write-Output blk-ccc')
-    await expect(app.term.blocks.filter({ hasText: 'Write-Output blk-ccc' }).last().locator('pre')).toHaveText('blk-ccc')
+    await run(T.echo('blk-ccc'))
+    await expect(app.term.blocks.filter({ hasText: T.echo('blk-ccc') }).last().locator('pre')).toHaveText('blk-ccc')
   })
 
   test('closing returns to the editor with the pad', async ({ app }) => {

@@ -205,6 +205,30 @@ fn reload_on_disk_change() {
 }
 
 #[test]
+fn save_refuses_a_file_another_editor_changed() {
+    // helide-web (or anything else) saved the file after hxgo read it: :w must not overwrite
+    // their version, :w! does, and :reload takes theirs instead.
+    let mut f = fixture("a.txt", "mine\n");
+    let p = f.root.join("proj/a.txt");
+    run(&mut f.ed, &["insert_mode"]);
+    f.ed.input("+");
+    run(&mut f.ed, &["normal_mode"]);
+    std::fs::write(&p, "theirs\n").unwrap();
+    // a later mtime, whatever the filesystem's clock resolution
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(later).unwrap();
+    let root = f.root.clone();
+    let out = f.ed.command("w", &|q, _| Ok(root.join(q)));
+    assert!(out.saved.is_empty());
+    assert_eq!(out.msgs[0].0, Level::Error);
+    assert!(out.msgs[0].1.contains("changed on disk since it was opened"), "{:?}", out.msgs);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "theirs\n");
+    let out = f.ed.command("w!", &|q, _| Ok(root.join(q)));
+    assert_eq!(out.saved.len(), 1, "{:?}", out.msgs);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "+mine\n");
+}
+
+#[test]
 fn frame_utf16_columns_and_selection_eol() {
     let mut f = fixture("a.txt", "a😀b\nnext\n");
     f.ed.tap(0, 2); // char 2 is 'b', utf-16 col 3

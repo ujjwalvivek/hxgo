@@ -1,10 +1,10 @@
 # hxgo wire protocol
 
-Server: one Rust exe on 127.0.0.1:8787, reached only via `tailscale serve` (HTTPS).
+Server: one Rust program on 127.0.0.1:8787 (datacenter), reached only via `tailscale serve` (HTTPS, port 8446).
 Every route sits behind the Tailscale identity check in `server/src/main.rs` (skipped when `HXGO_DEV=1`).
 
 Paths on the wire are **"project/rel/path" with forward slashes**, relative to the projects root
-(`HXGO_ROOT`, default `%USERPROFILE%\.devlogs`; each sub-folder is a project, hxgo itself included).
+(`HXGO_ROOT`; on datacenter `/mnt/datapool/4/sourcecode`, helide-web's code folder; default `~/.devlogs`; each sub-folder is a project).
 Use `Ctx::safe_path` / `Ctx::rel` (hxgo-common) to convert.
 Text columns on the wire are **UTF-16 code units** (what JS string indices are). Lines are **0-based** on the wire;
 the UI shows them 1-based.
@@ -16,7 +16,7 @@ Workspace layout (each crate builds and tests on its own):
 | `hxgo` (bin) | `server/src/main.rs` | config, auth, static files, mounting routers |
 | `hxgo-common` | `server/common` | `Ctx` (config + event bus), path helpers |
 | `hxgo-editor` | `server/editor` | `/ws/edit` — helix-core documents, commands, highlight, frames |
-| `hxgo-services` | `server/services` | `/api/*` files, search, git, projects, repos; `/ws/pty` (pwsh and opencode TUI); `/ws/events`; fs watcher |
+| `hxgo-services` | `server/services` | `/api/*` files, search, git, projects, repos; `/ws/pty` (the shell, and the opencode and claude TUIs); `/ws/events`; fs watcher |
 
 Web: `web/` Svelte 5 + Vite. Build output `web/dist` is served by the exe.
 
@@ -41,7 +41,7 @@ The server owns all editor state (open buffers, selections, history, mode, scrol
 process-global editor, **not** per connection, so a phone that sleeps and reconnects gets its session back.
 The session also survives a server restart: about once a second (when something changed) the server writes open
 buffers (full text of unsaved ones), selections, scroll, mode, active buffer, the yank register and last search to
-`<data>\editor-session.json` (`<data>` = `HXGO_DATA`, else `%LOCALAPPDATA%\hxgo`), and restores it at startup,
+`<data>/editor-session.json` (`<data>` = `HXGO_DATA`, on datacenter `~/.local/share/hxgo`), and restores it at startup,
 together with each client's last applied seq, so a replay after a restart is still applied exactly once. Undo history is not kept; a restored unsaved
 buffer shows modified and `u` goes back to the version on disk. Files that vanished are dropped with a `status.msg` warning.
 Only one client is expected; if two connect, both get frames.
@@ -169,8 +169,9 @@ Errors come back as `msg` with level `error`.
 
 `hello` and `buffers` are answered to the asking connection only; everything else is pushed to every connection.
 
-**Highlighting runtime.** Grammars (`server/runtime/grammars/*.dll`) and queries (`server/runtime/queries/`) are built
-by `pwsh -File server/grammars.ps1`, from the same helide-rs commit as helix-core. Without them files still open, just
+**Highlighting runtime.** Grammars (`server/runtime/grammars/*.so`) and queries (`server/runtime/queries/`) are built
+by `cargo run --release -p hxgo-editor --bin hxgo-grammars -- server/runtime` (deploy/deploy.sh runs it the first time),
+from the same helide-rs commit as helix-core. Without them files still open, just
 uncoloured, and `expand_selection` / tree-sitter text objects reply with a `msg`.
 
 **completion** `{"t":"completion","l":5,"from":8,"to":11,"items":[{"label":"to_owned","detail":"fn(&self) -> T","kind":"function"}]}`
@@ -189,16 +190,18 @@ quick switcher; switch with `{"t":"switch","id":N}` on `/ws/edit`.
 **Language servers.** The editor starts language servers itself (stdio, one per project root and server) when a file
 of that language opens, and syncs the full text every 250 ms after edits. A server that is not installed is skipped
 quietly; the file still opens with highlighting. Covered: Rust, TypeScript/JavaScript (+ TSX/JSX), HTML, CSS/SCSS,
-JSON, Python, Zig, Markdown. Install whichever you want (any one per language is enough):
+JSON, Python, Zig, Markdown, Go. All of these are installed on datacenter (the npm ones with `--prefix ~/.local`, since
+npm's global prefix there needs root):
 
-| language | server | install (Windows, pwsh) |
+| language | server | install |
 |---|---|---|
 | Rust | rust-analyzer | `rustup component add rust-analyzer` |
 | TS / JS | TypeScript 7 (`tsc --lsp`) or typescript-language-server | `npm i -g typescript` (7.x has the built-in server) — or `npm i -g typescript-language-server typescript@5` |
 | HTML, CSS, JSON | vscode-langservers-extracted | `npm i -g vscode-langservers-extracted` |
 | Python | pyright (preferred), basedpyright, pylsp, ruff | `npm i -g pyright` (ruff, if installed, adds lint diagnostics) |
-| Zig | zls | `winget install zigtools.zls` (needs a matching `zig` on PATH) |
-| Markdown | marksman (links, headings, references) | `winget install Artempyanykh.Marksman` |
+| Zig | zls | release tarball from github.com/zigtools/zls (needs a matching `zig` on PATH) |
+| Markdown | marksman (links, headings, references) | `marksman-linux-x64` release from github.com/artempyanykh/marksman |
+| Go | gopls | `go install golang.org/x/tools/gopls@latest` |
 
 Restart hxgo after installing a server. Roots: the topmost folder under the project with a root marker
 (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig`…), else the project folder.
@@ -219,7 +222,7 @@ only if no local edits are pending. This keeps typing instant over the tailnet.
 Errors: non-2xx with `{"error":"…"}`.
 
 ### Projects and files
-- `GET /api/projects` → `{"root":"C:\\Users\\Vivi\\.devlogs","projects":[{"name":"notes-cli","git":true,"modified":1714…}]}` (sorted by recent)
+- `GET /api/projects` → `{"root":"/mnt/datapool/4/sourcecode","projects":[{"name":"notes-cli","git":true,"modified":1714…}]}` (sorted by recent)
 - `POST /api/projects` `{"name":"weather-bot","git":true}` → creates folder (+ `git init`), returns the project.
 - `GET /api/tree?project=notes-cli` → nested tree, gitignored + `.git` + `target` + `node_modules` hidden:
   `{"name":"notes-cli","path":"notes-cli","dir":true,"git":"M","children":[{"name":"src","path":"notes-cli/src","dir":true,"git":"M","children":[…]},{"name":"Cargo.toml","path":"notes-cli/Cargo.toml","dir":false,"git":"M"}]}`
@@ -233,7 +236,7 @@ Errors: non-2xx with `{"error":"…"}`.
 ### Git (shells out to `git` in the project folder)
 - `GET /api/repos` → the git repos among the projects (depth 1 under the root, folders with a `.git`), most recently
   modified first, for the Git panel's repo picker:
-  `{"root":"C:\\Users\\Vivi\\.devlogs","repos":[{"name":"hxgo","branch":"main","upstream":"origin/main","ahead":0,"behind":0,"changes":3,"modified":1714…}]}`
+  `{"root":"/mnt/datapool/4/sourcecode","repos":[{"name":"hxgo","branch":"main","upstream":"origin/main","ahead":0,"behind":0,"changes":3,"modified":1714…}]}`
   (`changes` = number of changed files, `modified` = folder mtime in ms). A repo whose status can't be read still
   appears, with `branch`/`upstream` null, zero counts and an `"error"` string.
 - `GET /api/git?project=p` →
@@ -253,7 +256,7 @@ Extra fields on an item are passed through.
 ### UI state — `/api/state`
 A JSON object the UI owns (open panel, selected repo, tabs…), stored server-side in `<data>/ui-state.json`.
 `GET /api/state` returns it (`{}` at first). `PUT` with an object replaces it; `PATCH` with an object sets top-level keys,
-a `null` value deletes that key. Max 256 KB. `<data>` = `HXGO_DATA`, else `%LOCALAPPDATA%\hxgo`.
+a `null` value deletes that key. Max 256 KB. `<data>` = `HXGO_DATA`.
 
 ### Live events — `GET /ws/events` (WebSocket, server → client JSON)
 `{"t":"fs_changed","paths":["notes-cli/src/main.rs"]}` (debounced 150 ms, ignored dirs filtered),
@@ -261,37 +264,41 @@ a `null` value deletes that key. Max 256 KB. `<data>` = `HXGO_DATA`, else `%LOCA
 
 ---
 
-## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli[&kind=pwsh|opencode]`
+## 3. Terminals — `GET /ws/pty?id=1&project=notes-cli[&kind=pwsh|opencode|claude]`
 
 Terminals are **persistent server-side** and keyed by `id` (1-32 of `[A-Za-z0-9_-]`, at most 12 live). Connecting to a
 live id reattaches and first replays the last 1 MB of output. A new id, or one whose process exited, spawns:
-- `kind=pwsh` (default): `pwsh -NoLogo -NoExit -Command . <runtime>/hxgo-profile.ps1` in the project folder (or root).
-- `kind=opencode`: the real **opencode TUI** (`opencode`, found via `HXGO_OPENCODE`, PATH, `~/.bun/bin`, `~/.opencode/bin`)
-  with cwd = the projects root (`.devlogs`), always; `project` is ignored. This is the Agent panel (use `id=agent`).
-Both run under ConPTY with `TERM=xterm-256color`, `COLORTERM=truecolor`.
+- `kind=pwsh` (default; the wire name is historical): the shell, `HXGO_SHELL` or fish, as
+  `fish -i -C "source <runtime>/hxgo-profile.fish"`, in the project folder (or root). On Windows it is pwsh with
+  `hxgo-profile.ps1`.
+- `kind=opencode` / `kind=claude`: the real **opencode** or **claude TUI** (found via `HXGO_OPENCODE` / `HXGO_CLAUDE`, PATH,
+  `~/.local/bin`, `~/.bun/bin`, `~/.opencode/bin`) with cwd = the projects root, always; `project` is ignored. This is
+  the Agent panel (ids `agent` and `claude`).
+All run in a pty with `TERM=xterm-256color`, `COLORTERM=truecolor`.
 
 **Terminals survive an hxgo restart.** Every 2 s the server saves live terminals (id, kind, project, last OSC 7 cwd)
 and their scrollback to `<data>/terminals/`. On start it respawns each with the same id in that folder, preloaded with
 the old scrollback and a dim `--- hxgo restarted ---` line. Exited or killed terminals are forgotten.
 
-`GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"pwsh · notes-cli","alive":true}]`
-(opencode: `kind:"opencode"`, `title:"opencode"`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.
+`GET /api/shells` → `[{"id":"1","kind":"pwsh","project":"notes-cli","title":"fish · notes-cli","alive":true}]`
+(agents: `kind:"opencode"` or `"claude"`, the same `title`, `project:null`). `POST /api/shells/kill` `{"id"}` kills it and removes it.
 
-Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize, `{"redraw":true}` (opencode only: the server sends a blank screen in the TUI's current modes, then nudges the size so it repaints everything). Binary frames are raw input.
+Client → server (text frames, JSON): `{"i":"data"}` input, `{"r":[cols,rows]}` resize, `{"redraw":true}` (agents only: the server sends a blank screen in the TUI's current modes, then nudges the size so it repaints everything). Binary frames are raw input.
 Input that arrives within 250 ms after a resize is held and then written in order (a redraw can otherwise eat a key).
 Server → client: **binary frames** of raw output bytes (feed to xterm as `Uint8Array`). When the process exits the
 client gets `\r\n[process exited]\r\n` and a Close; the next connect with that id starts a fresh one.
 
-The hxgo pwsh profile (written by services at startup to a temp file) emits **FinalTerm / OSC 133 marks** so the client
-can cut output into command blocks:
-- `ESC]133;A ST` prompt start, `ESC]133;B ST` prompt end (input starts)
-- `ESC]133;C ST` command output starts (emitted from a PSReadLine `AcceptLine` handler / `PreExecution` hook)
-- `ESC]133;D;<exit> ST` command finished with exit code (0 on success, `$LASTEXITCODE` or 1 when `$?` false)
-- `ESC]633;E;<commandline> ST` the command line text (VS Code-style), sent right before C
-- `ESC]7;file:///<cwd> ST` current directory on each prompt
-ST = `ESC \`. The prompt itself stays short: `PS <folder>> `.
+The shell sends **FinalTerm / OSC 133 marks** so the client can cut output into command blocks. fish 4 sends them
+itself; hxgo's profile (`server/services/src/fish-marks.fish`, written to the runtime folder at startup) adds the
+folder and a short prompt, and switches off auto-pairing plugins, since the phone sends whole command lines:
+- `ESC]133;A[;params] ST` prompt start, `ESC]133;B ST` prompt end (input starts)
+- `ESC]133;C;cmdline_url=<url-encoded command line> ST` command output starts
+- `ESC]133;D;<exit> ST` command finished with its exit code
+- `ESC]7;file://<host><cwd> ST` current directory on each prompt
+ST = `ESC \` or BEL. The prompt stays short: `<folder>> `. pwsh on Windows sends the command line separately, as
+`ESC]633;E;<commandline> ST` right before C, with a `PS <folder>> ` prompt; the client reads either.
 
 ## 4. Agent
 
-The Agent panel is the opencode TUI in a terminal: `/ws/pty?id=agent&kind=opencode` (section 3). There is no
+The Agent panel is the opencode or claude TUI in a terminal: `/ws/pty?id=agent&kind=opencode` or `/ws/pty?id=claude&kind=claude` (section 3); the header switches between them. There is no
 `/agent/*` HTTP proxy any more; opencode runs its own server inside the TUI process.

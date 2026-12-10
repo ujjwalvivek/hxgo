@@ -1,6 +1,17 @@
 # hxgo
 
-A phone-first, Helix-style code editor that runs on your Windows PC and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent pwsh terminals and opencode. `hxgo.exe` is a single file: the web app and the syntax grammars are built in.
+A phone-first, Helix-style code editor: helide-web's counterpart for the phone. It runs on a Linux server next to your code and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent fish terminals, and the opencode and claude agents. `hxgo-linux-x86_64` is a single file: the web app and the syntax grammars are built in.
+
+## What's new in 0.3.0
+- hxgo moved from a Windows PC to the home server, next to helide-web, over the same code folder. The Windows scripts (run.ps1, the autostart tools, grammars.ps1) and the Windows exe build are gone; releases are a Linux binary now.
+- New look: paper, helide-web's theme, is the default, with helide's mark as the icon and an HXGO wordmark. The original rose theme stays: "toggle theme" in the quick switcher.
+- Terminals run fish. Command blocks, exit codes, the folder and `file:line` taps work as they did with pwsh. Auto-pairing plugins are switched off in hxgo's shells, since the phone sends a whole command line at once.
+- The agent tab runs claude as well as opencode. Tap the name in its header to switch; each keeps its own session.
+- Go joins the languages with a language server (gopls).
+- `:w` refuses to overwrite a file another editor saved since you opened it (`:w!` keeps yours, `:reload` takes theirs), now with a test.
+- Fixed: a Svelte error when a focused field disappeared (state changed during teardown).
+- Saved state has one home on Linux, `~/.local/share/hxgo` (or `HXGO_DATA`); before, the editor session and the terminals fell back to two different folders.
+- helix-core and the grammars follow helide-rs 4b6f933.
 
 ## What's new in 0.2.4
 - A bottom band with the hxgo wordmark sits under every view (editor, terminal, agent, files and git). Keys and panels stop above it, so the home-indicator swipe never lands on a key and the first tap on the terminal and agent keys works. The band hides while the keyboard is up.
@@ -27,41 +38,23 @@ A phone-first, Helix-style code editor that runs on your Windows PC and opens on
 - Agent: opencode reconnects to a clean, redrawn screen, and a hxgo restart no longer replays its old output with repeated "hxgo restarted" lines.
 - Terminal: `ls` / `dir` use a narrow table so names don't wrap a letter at a time; short output shows in full instead of folding to the last two lines.
 
-## Prerequisites (on the PC)
-- Windows 10/11, [PowerShell 7](https://aka.ms/powershell), [Git](https://git-scm.com)
-- [Tailscale](https://tailscale.com/download) on the PC and the phone, same tailnet, with MagicDNS and HTTPS certificates turned on in the admin console
-- Optional: [opencode](https://opencode.ai) for the Agent tab, and language servers (rust-analyzer, typescript-language-server, pyright, marksman...) on PATH
-
 ## Run it
-1. Download `hxgo.exe` to e.g. `C:\Users\<you>\hxgo\`.
-2. In pwsh:
-   ```powershell
-   tailscale serve --bg --https=443 http://127.0.0.1:8787   # once; it persists
-   C:\Users\<you>\hxgo\hxgo.exe
+1. Install [Tailscale](https://tailscale.com/download) on the server and the phone, same tailnet, with MagicDNS and HTTPS certificates on.
+2. Download `hxgo-linux-x86_64` to the server, make it executable, and start it with your code folder (each sub-folder is a project):
    ```
-3. On the iPhone, open `https://<pc-name>.<tailnet>.ts.net` in Safari, then Share → Add to Home Screen.
+   chmod +x hxgo-linux-x86_64
+   HXGO_ROOT=~/code ./hxgo-linux-x86_64
+   tailscale serve --bg --https=8446 http://127.0.0.1:8787   # once; it persists
+   ```
+3. On the iPhone, open `https://<server>.<tailnet>.ts.net:8446` in Safari, then Share → Add to Home Screen.
+
+It needs glibc 2.39 or newer. Optional: fish (the terminal shell, or set `HXGO_SHELL`), opencode and claude for the agent tab, and language servers (rust-analyzer, typescript-language-server, pyright, gopls, marksman...) on PATH.
 
 Settings (environment variables, all optional):
-- `HXGO_ROOT`: projects folder (default `%USERPROFILE%\.devlogs`; each subfolder is a project)
-- `HXGO_HOSTS`: extra hostnames or the Tailscale IP to answer to (default: the `*.ts.net` name and localhost)
+- `HXGO_ROOT`: projects folder (default `~/.devlogs`)
 - `HXGO_PORT`: default 8787
+- `HXGO_DATA`: saved session, terminals and UI state (default `~/.local/share/hxgo`)
+- `HXGO_HOSTS`: extra hostnames or the Tailscale IP to answer to (default: the `*.ts.net` name and localhost)
+- `HXGO_ALLOW`: Tailscale logins allowed in (default: anyone on the tailnet)
 
-## Start at logon
-Put `install-autostart.ps1` and `uninstall-autostart.ps1` next to a repo checkout's `tools/` folder, or register the exe directly:
-```powershell
-$exe = "$HOME\hxgo\hxgo.exe"
-$a = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
-$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries
-Register-ScheduledTask hxgo -Action $a -Trigger $t -Settings $s -Force; Start-ScheduledTask hxgo
-```
-Remove it with `Unregister-ScheduledTask hxgo -Confirm:$false; Stop-Process -Name hxgo`.
-
-## Logs and data
-Started from a terminal, logs go to that terminal. Saved terminals, UI state and the unpacked runtime are in `%LOCALAPPDATA%\hxgo`.
-
-## Update
-Stop hxgo (`Stop-ScheduledTask hxgo` or Ctrl+C), replace `hxgo.exe`, then start it again.
-
-## Uninstall
-Remove the scheduled task (above), run `tailscale serve reset`, then delete `hxgo.exe` and `%LOCALAPPDATA%\hxgo`.
+The built-in grammars unpack to `~/.cache/hxgo` on first start. To keep it running, use a systemd user service; the repo's `deploy/hxgo.service` and `deploy/run.sh` are the ones the author runs.

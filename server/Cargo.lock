@@ -587,7 +587,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 [[package]]
 name = "helix-core"
 version = "25.7.1"
-source = "git+https://github.com/ujjwalvivek/helide-rs?rev=607c23ddafe71be27bbeaaa6b1f5b5d471a1d978#607c23ddafe71be27bbeaaa6b1f5b5d471a1d978"
+source = "git+https://github.com/ujjwalvivek/helide-rs?rev=4b6f9332ac4bcb70af1b4be02c56e05fea01f16e#4b6f9332ac4bcb70af1b4be02c56e05fea01f16e"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -622,7 +622,7 @@ dependencies = [
 [[package]]
 name = "helix-loader"
 version = "25.7.1"
-source = "git+https://github.com/ujjwalvivek/helide-rs?rev=607c23ddafe71be27bbeaaa6b1f5b5d471a1d978#607c23ddafe71be27bbeaaa6b1f5b5d471a1d978"
+source = "git+https://github.com/ujjwalvivek/helide-rs?rev=4b6f9332ac4bcb70af1b4be02c56e05fea01f16e#4b6f9332ac4bcb70af1b4be02c56e05fea01f16e"
 dependencies = [
  "anyhow",
  "cc",
@@ -642,12 +642,12 @@ dependencies = [
 [[package]]
 name = "helix-parsec"
 version = "25.7.1"
-source = "git+https://github.com/ujjwalvivek/helide-rs?rev=607c23ddafe71be27bbeaaa6b1f5b5d471a1d978#607c23ddafe71be27bbeaaa6b1f5b5d471a1d978"
+source = "git+https://github.com/ujjwalvivek/helide-rs?rev=4b6f9332ac4bcb70af1b4be02c56e05fea01f16e#4b6f9332ac4bcb70af1b4be02c56e05fea01f16e"
 
 [[package]]
 name = "helix-stdx"
 version = "25.7.1"
-source = "git+https://github.com/ujjwalvivek/helide-rs?rev=607c23ddafe71be27bbeaaa6b1f5b5d471a1d978#607c23ddafe71be27bbeaaa6b1f5b5d471a1d978"
+source = "git+https://github.com/ujjwalvivek/helide-rs?rev=4b6f9332ac4bcb70af1b4be02c56e05fea01f16e#4b6f9332ac4bcb70af1b4be02c56e05fea01f16e"
 dependencies = [
  "bitflags 2.13.2",
  "dunce",
@@ -722,7 +722,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hxgo"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -735,22 +735,20 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
- "winresource",
  "zip",
 ]
 
 [[package]]
 name = "hxgo-common"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "serde",
- "serde_json",
  "tokio",
 ]
 
 [[package]]
 name = "hxgo-editor"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -771,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "hxgo-services"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2299,16 +2297,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "80d0f4e272c85def139476380b12f9ac60926689dd2e01d4923222f40580869d"
 dependencies = [
  "winapi",
-]
-
-[[package]]
-name = "winresource"
-version = "0.1.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
-dependencies = [
- "toml",
- "version_check",
 ]
 
 [[package]]

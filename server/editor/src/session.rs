@@ -1,6 +1,6 @@
 //! Editor session persistence: open buffers (with unsaved edits), selections, scroll, mode and
 //! the active buffer are written to `<data>/editor-session.json` (`HXGO_DATA`, else
-//! `%LOCALAPPDATA%\hxgo`, else `<root>/.hxgo`, the same data dir services uses) and restored at startup,
+//! `hxgo_common::data_home()`, else `<root>/.hxgo`; the same data dir services uses) and restored at startup,
 //! so a server restart (or a reboot) puts the phone back exactly where it was.
 //!
 //! Undo history is not persisted. A restored buffer with unsaved edits gets them back as one
@@ -44,10 +44,7 @@ pub fn file(root: &Path) -> PathBuf {
     if cfg!(test) {
         return root.join(".hxgo").join("editor-session.json");
     }
-    let data = std::env::var_os("HXGO_DATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("hxgo")))
-        .unwrap_or_else(|| root.join(".hxgo"));
+    let data = hxgo_common::data_home().unwrap_or_else(|| root.join(".hxgo"));
     data.join("editor-session.json")
 }
 

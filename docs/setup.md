@@ -1,203 +1,159 @@
 # Setting up hxgo
 
-## On datacenter (current)
+hxgo runs on datacenter as the user service `hxgo`, next to helide-web, and opens the same code folder, `/mnt/datapool/4/sourcecode`. It is built on marchy and copied over.
 
-hxgo runs on datacenter as the user service `hxgo`, next to helide-web, and opens the same code folder, `/mnt/datapool/4/sourcecode`.
+## 1. Where everything is
 
 | Piece | Where |
 |---|---|
-| Binary, web app, grammars | `~/Homelab/hxgo` (`hxgo`, `web/`, `runtime/`) |
+| Binary, web app, grammars | datacenter `~/Homelab/hxgo` (`hxgo`, `web/`, `runtime/`) |
 | Start script | `~/Homelab/hxgo/run.sh`, from `deploy/run.sh` |
 | Service | `~/.config/systemd/user/hxgo.service`, from `deploy/hxgo.service`, copied to `~/Homelab/units` |
 | State (buffers, terminals, UI) | `~/.local/share/hxgo` |
-| Phone URL | `https://datacenter.<tailnet>.ts.net:8446` (`tailscale serve --bg --https=8446 http://127.0.0.1:8787`), and `http://hxgo.home`, a Caddy redirect to it |
+| Phone URL | `https://datacenter.<tailnet>.ts.net:8446`, and `http://hxgo.home`, a Caddy redirect to it |
+| Logs | `journalctl --user -u hxgo` |
 
-To update it, run `deploy/deploy.sh` on marchy (add `--grammars` to rebuild the grammars). It builds on marchy and copies the results over; marchy needs Rust, Node and a C compiler, datacenter needs nothing extra. A restart brings back the open buffers and terminals, but a terminal's running program is lost, so save first.
+`tailscale serve --bg --https=8446 http://127.0.0.1:8787` puts it on the tailnet; the setting survives reboots. run.sh takes the login shell's PATH, because at boot the service starts before the desktop login gives systemd its PATH, and the agents, fish and the language servers would not be found.
 
-On Linux the terminals run fish (`HXGO_SHELL` picks another shell). fish 4 already sends the OSC 133 marks the command blocks are cut from; `server/services/src/fish-marks.fish` adds the folder (OSC 7) and a short prompt after your own config. The agent tab runs opencode or claude, found on PATH, in `~/.local/bin`, `~/.bun/bin` or `~/.opencode/bin`, or set with `HXGO_OPENCODE` and `HXGO_CLAUDE`. run.sh takes the login shell's PATH, because at boot the service starts before the desktop login gives systemd its PATH.
+## 2. Build and deploy
 
-Logs: `journalctl --user -u hxgo`.
+On marchy you need Rust, Node 20.19+ or 22.12+, git and a C compiler (for the tree-sitter grammars). datacenter needs nothing extra.
 
-## On Windows (the original setup)
-
-hxgo was first built for a Windows PC. The code still supports it; the rest of this guide takes you from a fresh Windows PC to hxgo on your phone's home screen.
-
-### 1. Prerequisites
-
-#### On the PC
-
-| Tool | Why | Check |
-|---|---|---|
-| Windows 10 or 11 | ConPTY for terminals | |
-| [PowerShell 7](https://aka.ms/powershell) | `run.ps1` needs pwsh 7, and terminals run pwsh | `pwsh -v` |
-| [Rust](https://rustup.rs) with the MSVC toolchain | builds the server | `cargo -V` |
-| Visual Studio Build Tools, "Desktop development with C++" | the MSVC linker, plus the C compiler for tree-sitter grammars | |
-| [Node.js](https://nodejs.org) 20.19+ or 22.12+ | builds the web app (Vite 7) | `node -v` |
-| [Git](https://git-scm.com) | pulls `helix-core` and grammar sources, and powers the Git panel | `git --version` |
-| [Tailscale](https://tailscale.com/download) | the only way the phone reaches hxgo | `tailscale status` |
-| [opencode](https://opencode.ai) (optional) | the Agent panel | `opencode --version` |
-| Language servers (optional) | diagnostics, completion, hover, go to definition. See [section 5](#5-language-servers). | |
-
-#### On the phone
-
-Tailscale, signed in to the **same tailnet** as the PC, and Safari. hxgo is built for iPhone. Android phones in Chrome work too.
-
-#### Tailnet settings
-
-`tailscale serve` needs HTTPS certificates. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on:
-
-1. **MagicDNS**
-2. **HTTPS Certificates**
-
-### 2. Build and run
-
-```powershell
-cd C:\Users\Vivi\.devlogs\hxgo
-./run.ps1
+```
+deploy/deploy.sh             # build what changed, copy, restart the service
+deploy/deploy.sh --grammars  # also rebuild the grammars
 ```
 
-`run.ps1` does these steps, skipping what's already done:
+It builds the web app, the server and (the first time, or with `--grammars`) the grammars into `server/runtime`, copies them to datacenter, restarts `hxgo` and makes sure `tailscale serve` has it on 8446. The binary needs glibc 2.39 at most; datacenter has 2.43.
 
-1. **Web:** `npm ci` (first run only) and `npm run build` in `web/`, which produces `web/dist`.
-2. **Grammars:** `server/grammars.ps1` builds the tree-sitter grammars into `server/runtime/grammars/` and syncs the Helix queries, from the same helide-rs commit as `helix-core`. This runs the first time, or when you pass `-Grammars`. It compiles C, so the first run takes a few minutes. The default set is Rust, TOML, JavaScript, TypeScript, TSX, JSON, Python, Go, HTML, CSS, Markdown, Bash, PowerShell, YAML, C, Svelte and SQL, plus helpers for comments, regex and JSDoc. To build only some of them, run `pwsh -File server/grammars.ps1 rust toml`.
-3. **Server:** `cargo build --release --bin hxgo`.
-4. **Tailscale:** if `tailscale serve` isn't already proxying to the server, runs `tailscale serve --bg --https=443 http://127.0.0.1:8787`, then prints the phone URL.
-5. **Old server:** if an older hxgo from this folder still holds the port, stops it. If something else holds the port, it stops and tells you which program.
-6. **Start:** runs `server\target\release\hxgo.exe` on `127.0.0.1:8787`.
+A restart brings back the open buffers and terminals, but whatever was running inside a terminal is lost, so save first.
 
-Leave the window open, because closing it stops hxgo. `tailscale serve --bg` keeps its setting across reboots, so after a reboot you only need to run `./run.ps1` again.
+The grammars are built by `cargo run --release -p hxgo-editor --bin hxgo-grammars -- server/runtime`, from the same helide-rs commit as helix-core: Rust, TOML, JavaScript, TypeScript, TSX, JSON, Python, Go, HTML, CSS, Markdown, Bash, PowerShell, YAML, C, Svelte and SQL, plus helpers for comments, regex and JSDoc. Name grammars after the folder to build only those.
 
-#### Options
+### Releases
 
-| Command | Does |
-|---|---|
-| `./run.ps1` | Build what changed and start |
-| `./run.ps1 -SkipBuild` | Start only |
-| `./run.ps1 -Grammars` | Rebuild the grammars |
-| `./run.ps1 -Dev` | Skip Tailscale and the identity check, on port **8788**. Open `http://127.0.0.1:8788/?anysize` on the PC. |
-| `./run.ps1 -Root D:\code` | Use another projects folder. The default is `%USERPROFILE%\.devlogs`. |
-| `./run.ps1 -Port 9000` | Use another local port |
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it builds one self-contained Linux binary, `hxgo-linux-x86_64`, with the web app and the grammars inside (`--features embed`), and attaches it to the GitHub release with `RELEASE_NOTES.md` as the text. That binary unpacks its grammars into `~/.cache/hxgo` on first start and needs only `HXGO_ROOT` and the Tailscale setup. datacenter runs the unpacked layout from deploy.sh instead.
 
-Dev mode refuses to run on 8787, because `tailscale serve` exposes that port to your tailnet.
+## 3. Your projects
 
-### 3. Your projects
+Every sub-folder of `HXGO_ROOT` is a project. On datacenter that is the sourcecode folder: every GitHub repo, kept fresh by the hourly sourcecode-sync, the same folder helide-web opens. The Files panel lists them all and the Git panel lists the git repos. **New project** in the Files panel creates a folder, with `git init` if you want it.
 
-Every sub-folder of `%USERPROFILE%\.devlogs` is a project, and hxgo itself is one of them. The Files panel lists them all. The Git panel lists those that are git repos. **New project** in the Files panel creates a folder, with `git init` if you want it.
-
-### 4. Open it on the phone
+## 4. Open it on the phone
 
 1. Turn Tailscale on on the phone.
-2. Open the URL `run.ps1` printed, `https://<pc-name>.<tailnet>.ts.net`, in Safari.
+2. Open `http://hxgo.home` (or the ts.net URL) in Safari.
 3. Tap **Share > Add to Home Screen > Add**.
-4. Launch hxgo from the home screen. It opens full screen on the cat rose splash, then shows the editor right where you left it.
-
-To find the URL later, look up the PC in the Tailscale app, or run `(tailscale status --json | ConvertFrom-Json).Self.DNSName` on the PC.
+4. Launch hxgo from the home screen. It opens full screen on the paper splash, then shows the editor right where you left it.
 
 hxgo opens only on phones. A tablet or desktop browser gets a "hxgo runs on a phone" notice and never connects, so it can't take the session from your phone. During development, add `?anysize` to the URL to skip the check.
 
-#### One device at a time
+### One device at a time
 
-Only one phone drives hxgo at a time. If you open it on a second device, that device shows **hxgo is open on another device**. Tap **use it here** to take over. The first device then shows **hxgo moved to another device**. Your buffers, terminals and panels stay on the PC and carry over unchanged. If a device closes hxgo, the PC frees its slot after 30 seconds.
+Only one phone drives hxgo at a time. If you open it on a second device, that device shows **hxgo is open on another device**. Tap **use it here** to take over. The first device then shows **hxgo moved to another device**. Your buffers, terminals and panels stay on the server and carry over unchanged. If a device closes hxgo, the server frees its slot after 30 seconds.
 
-### 5. Language servers
+### hxgo and helide-web on the same file
 
-The editor starts a language server when you open a file in that language, if the server is installed. Without one, the file still opens with highlighting. Install any of these on the PC, then restart hxgo:
+Both edit the same files. Neither overwrites the other: helide refuses `:w` when the file changed on disk since it last read it, and hxgo does the same ("changed on disk since it was opened"). Use `:w!` to keep yours or `:reload` to take theirs. hxgo also warns as soon as a file changes under unsaved edits, and reloads files with no unsaved edits by itself.
 
-| Language | Server | Install (pwsh) |
+## 5. Terminals and the agent
+
+Terminals run fish (`HXGO_SHELL` picks another shell). fish 4 already sends the OSC 133 marks the command blocks are cut from; hxgo's profile, `server/services/src/fish-marks.fish`, runs after your own config and adds the folder (OSC 7) and a short prompt. It also switches off auto-pairing plugins such as fish-autopair in hxgo's shells, because the phone sends a whole command line at once and they would close every bracket twice.
+
+The Agent panel runs the real opencode or claude TUI from the code folder. Tap the name in its header to switch; each keeps its own session. They are found on PATH, in `~/.local/bin`, `~/.bun/bin` or `~/.opencode/bin`, or set with `HXGO_OPENCODE` and `HXGO_CLAUDE`.
+
+## 6. Language servers
+
+The editor starts a language server when you open a file in that language, if the server is installed. Without one, the file still opens with highlighting. All of these are installed on datacenter. npm's global prefix there is `/usr/local`, which needs root, so the npm servers live under `~/.local` (`npm i -g --prefix ~/.local …`), whose `bin` is on PATH.
+
+| Language | Server | Install |
 |---|---|---|
 | Rust | rust-analyzer | `rustup component add rust-analyzer` |
-| TypeScript, JavaScript, TSX, JSX | TypeScript 7 (`tsc --lsp`) or typescript-language-server | `npm i -g typescript`, or `npm i -g typescript-language-server typescript@5` |
-| HTML, CSS, SCSS, JSON | vscode-langservers-extracted | `npm i -g vscode-langservers-extracted` |
-| Python | pyright (preferred), basedpyright, pylsp or ruff | `npm i -g pyright` |
-| Zig | zls | `winget install zigtools.zls` (needs a matching `zig` on PATH) |
-| Markdown | marksman | `winget install Artempyanykh.Marksman` |
+| TypeScript, JavaScript, TSX, JSX | typescript-language-server with TypeScript | `npm i -g --prefix ~/.local typescript typescript-language-server` |
+| HTML, CSS, SCSS, JSON | vscode-langservers-extracted | `npm i -g --prefix ~/.local vscode-langservers-extracted` |
+| Python | pyright (preferred), basedpyright, pylsp or ruff | `npm i -g --prefix ~/.local pyright` |
+| Go | gopls | `go install golang.org/x/tools/gopls@latest` |
+| Zig | zls | the release from github.com/zigtools/zls, with a matching zig (both in `~/.local/opt`, linked from `~/.local/bin`) |
+| Markdown | marksman | the `marksman-linux-x64` release from github.com/artempyanykh/marksman, in `~/.local/bin` |
 
-If ruff is installed, it adds lint diagnostics for Python. npm servers are started through their `.cmd` shims, so a global `npm i -g` is all they need.
+If ruff is installed, it adds lint diagnostics for Python. Restart hxgo after installing a server.
 
-Each server runs from the topmost folder in the project that has a root marker (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig` and so on), or else from the project folder.
+Each server runs from the topmost folder in the project that has a root marker (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `build.zig` and so on), or else from the project folder.
 
-### 6. Configuration
+## 7. Configuration
 
-`run.ps1` sets the first five for you.
+run.sh sets the first five.
 
-| Variable | Default | Meaning |
+| Variable | On datacenter | Meaning |
 |---|---|---|
-| `HXGO_ROOT` | `%USERPROFILE%\.devlogs` | The folder of projects |
-| `HXGO_PORT` | `8787` (`8788` with `-Dev`) | Local port, loopback only |
-| `HXGO_RUNTIME` | `server\runtime` | Grammars and queries |
-| `HXGO_WEB` | `web\dist` | The built web app |
+| `HXGO_ROOT` | `/mnt/datapool/4/sourcecode` | The folder of projects (default `~/.devlogs`) |
+| `HXGO_PORT` | `8787` | Local port, loopback only |
+| `HXGO_RUNTIME` | `~/Homelab/hxgo/runtime` | Grammars and queries |
+| `HXGO_WEB` | `~/Homelab/hxgo/web` | The built web app |
+| `HXGO_DATA` | `~/.local/share/hxgo` | Where the editor session, terminals and UI state are saved |
 | `HXGO_DEV` | `0` | `1` skips the Tailscale identity check. Not allowed on 8787. |
-| `HXGO_HOSTS` | (unset) | Extra hostnames hxgo answers to, comma-separated, such as a Tailscale IP or a short machine name |
-| `HXGO_ALLOW` | (unset) | Tailscale logins allowed in, comma-separated. Unset means anyone on your tailnet. |
-| `HXGO_DATA` | `%LOCALAPPDATA%\hxgo` | Where the editor session, terminals and UI state are saved |
-| `HXGO_OPENCODE` | (search) | Path to `opencode`. Otherwise it's looked up on PATH, then in `~/.bun/bin` and `~/.opencode/bin`. |
-| `HXGO_SHELL` | `pwsh.exe` | Shell for terminals |
+| `HXGO_HOSTS` | (unset) | Extra hostnames hxgo answers to, comma-separated, such as a Tailscale IP |
+| `HXGO_ALLOW` | (unset) | Tailscale logins allowed in, comma-separated. Unset means anyone on the tailnet. |
+| `HXGO_SHELL` | `fish` | Shell for terminals |
+| `HXGO_OPENCODE`, `HXGO_CLAUDE` | (search) | Paths to the agents |
 | `RUST_LOG` | `info` | Server log level |
 
-To open hxgo by its Tailscale IP or another name as well:
+## 8. Security
 
-```powershell
-$env:HXGO_HOSTS = '100.101.102.103,obsidian'; ./run.ps1
-```
-
-### 7. Security
-
-- The server binds to `127.0.0.1` only. Nothing on your LAN can reach it.
+- The server binds to `127.0.0.1` only. Nothing on the LAN can reach it.
 - `tailscale serve` provides HTTPS and adds `Tailscale-User-Login` to each request. hxgo refuses requests without it. Use `HXGO_ALLOW` to limit access to your own login if you share the tailnet.
-- **Host check:** hxgo answers only to this PC's `*.ts.net` name, `localhost`, `127.0.0.1` and anything in `HXGO_HOSTS`. This blocks DNS rebinding.
+- **Host check:** hxgo answers only to the machine's `*.ts.net` name, `localhost`, `127.0.0.1` and anything in `HXGO_HOSTS`. This blocks DNS rebinding.
 - **Origin guard:** API calls need the `X-Hxgo: 1` header and a same-origin `Origin` header. WebSockets need a matching `Origin`, and cross-site requests are refused. Other web pages open in your browser can't drive hxgo.
-- **Don't use `tailscale funnel`** for hxgo. It would put a shell on your PC on the public internet.
+- **Don't use `tailscale funnel`** for hxgo. It would put a shell on datacenter on the public internet.
 - Deleting a file from the Files panel moves it to `.hxgo-trash/` in that project. Nothing is hard-deleted.
 
-### 8. Tests
+## 9. Tests
 
-Unit tests, from `server/`:
+Unit tests, from `server/` (the services tests start a real fish under a pty):
 
-```powershell
-cargo test -p hxgo-common -p hxgo-services          # includes a real pwsh-under-ConPTY test and a git test
-$env:HXGO_TEST_RUNTIME = "$PWD\runtime"; cargo test -p hxgo-editor
+```
+cargo test --workspace
+HXGO_TEST_RUNTIME="$PWD/runtime" cargo test -p hxgo-editor   # with grammars, for the highlighting tests
 ```
 
-The end-to-end suite runs with Playwright against a real `hxgo.exe` on port 8799, with throwaway fixture projects and its own `HXGO_DATA`, so your session is never touched. Build first with `./run.ps1 -Dev`, then stop it.
+The end-to-end suite runs with Playwright against its own hxgo on port 8799, with throwaway fixture projects and its own `HXGO_DATA`. It never touches the live instance or your session. Build the web app and the server first.
 
-```powershell
+```
 cd tests/e2e
 npm ci
-npx playwright install webkit
-npx playwright test                       # everything
+npx playwright test                       # everything, in WebKit
 npx playwright test --project=protocol    # server only, no browser
 npx playwright test --project=iphone-15   # one phone size (also iphone-se, iphone-15-pro-max)
 npx playwright show-report
 ```
 
-Set `HXGO_E2E_AGENT=1` to also test the opencode agent. [tests/e2e/README.md](../tests/e2e/README.md) has every option.
+On marchy, where Playwright's WebKit isn't installed, run the phone sizes in Helium instead: `HXGO_E2E_BROWSER=chromium HXGO_E2E_BROWSER_PATH=/opt/helium-browser-bin/helium`. Set `HXGO_E2E_LSP=1` and `HXGO_E2E_AGENT=1` to include the rust-analyzer and opencode tests. [tests/e2e/README.md](../tests/e2e/README.md) has every option.
 
-#### Working on the UI without the server
+### Working on the UI without the server
 
-```powershell
+```
 cd web
-npm run build; npm run mock     # canned server on http://127.0.0.1:8788
-npm run dev                     # or Vite with hot reload, proxying to the mock
-npm run shots                   # screenshots of every screen into web/shots
+npm run build && PORT=8851 npm run mock   # canned server; 8790 is taken by powerpaneld on marchy
+HXGO_TARGET=http://127.0.0.1:8851 npx vite --host 127.0.0.1   # Vite with hot reload, proxying to the mock
+CHROME=/opt/helium-browser-bin/helium URL=http://127.0.0.1:8851/ npm run shots   # screenshots of every screen
 ```
 
-`LAG=600 npm run mock` adds latency so you can watch the local typing echo.
+`LAG=600 npm run mock` adds latency so you can watch the local typing echo. The mock holds the one-device slot for 30 seconds after a run and remembers UI state, so restart it between screenshot runs.
 
-### 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `401 open hxgo through tailscale serve` | You reached the port directly. Use the `https://…ts.net` URL, or `-Dev` on the PC. |
+| `401 open hxgo through tailscale serve` | You reached the port directly. Use the ts.net URL or hxgo.home. |
 | `403 not allowed` | Your login isn't in `HXGO_ALLOW`. |
 | `403` with a host or origin error | You opened hxgo by an IP or name it doesn't know. Add it to `HXGO_HOSTS`. |
 | `401` even through the ts.net URL | Tailscale sends identity headers only for normal user devices. Tagged devices and devices shared in from another tailnet don't get them. |
-| Phone can't load the URL | Check that Tailscale is on in the phone, MagicDNS and HTTPS are on, and `tailscale serve status` shows `proxy http://127.0.0.1:8787`. |
-| `Port 8787 is already used by …` | Another program holds the port. Stop it, or pass `-Port`. |
+| Phone can't load the URL | Check that Tailscale is on in the phone, and that `tailscale serve status` on datacenter shows `:8446` proxying to `http://127.0.0.1:8787`. |
 | "hxgo runs on a phone" | You opened it on a tablet or desktop. Use a phone, or add `?anysize` while developing. |
 | "hxgo is open on another device" | Tap **use it here**. |
-| The splash says server not reachable | hxgo isn't running or Tailscale is off. Start `./run.ps1` and tap **retry**. |
-| A spinning counter in the status line | Edits are waiting for the PC. They're saved on the phone and are sent when it reconnects. |
-| No colours for a file | Its grammar isn't built. Run `./run.ps1 -Grammars`. |
-| "no language server installed for …" | Install one from [section 5](#5-language-servers) and restart hxgo. |
-| Agent says offline | Install opencode, or set `HXGO_OPENCODE`, then tap the restart button in the Agent header. |
+| The splash says server not reachable | hxgo isn't running or Tailscale is off. Check `systemctl --user status hxgo` on datacenter and tap **retry**. |
+| A spinning counter in the status line | Edits are waiting for the server. They're saved on the phone and are sent when it reconnects. |
+| No colours for a file | Its grammar isn't built. Run `deploy/deploy.sh --grammars`. |
+| "no language server installed for …" | Install one from [section 6](#6-language-servers) and restart hxgo. |
+| `:w` says the file changed on disk | Someone (helide-web, an agent, git) saved it after you opened it. `:reload` to take theirs, `:w!` to keep yours. |
+| Agent says offline | Install the agent, or set `HXGO_OPENCODE` / `HXGO_CLAUDE`, then tap the restart button in the Agent header. |
 | Old version after an update | Swipe the home screen app away and reopen it. |

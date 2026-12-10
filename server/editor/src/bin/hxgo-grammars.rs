@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 /// Must match the helide-rs rev in server/Cargo.toml.
 const HELIDE_REMOTE: &str = "https://github.com/ujjwalvivek/helide-rs";
-const HELIDE_REV: &str = "607c23ddafe71be27bbeaaa6b1f5b5d471a1d978";
+const HELIDE_REV: &str = "4b6f9332ac4bcb70af1b4be02c56e05fea01f16e";
 
 const DEFAULT_GRAMMARS: &[&str] = &[
     "rust", "toml", "javascript", "typescript", "tsx", "json", "python", "go", "html", "css",

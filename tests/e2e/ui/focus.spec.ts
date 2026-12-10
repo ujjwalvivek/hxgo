@@ -47,7 +47,9 @@ test('agent: the prompt field keeps focus through screen taps and its text reach
   const screen = () => page.locator('.xterm-rows').allInnerTexts().then((t) => t.join('\n'))
   await expect.poll(async () => sent.join('').includes('hxq') || (await screen()).includes('hxq'), { message: 'hxq reached the pty' }).toBe(true)
   // edits in the middle become backspaces plus the new tail
-  await field.fill('hxz')
+  // the way autocorrect replaces a word: a new value and one input event. (Playwright's fill selects
+  // all first, and the field deliberately snaps the caret back to the end, so fill would append.)
+  await field.evaluate((el: HTMLTextAreaElement) => { el.value = 'hxz'; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })) })
   await expect.poll(() => sent.join('').includes('\\u007fz') || sent.join('').includes('\x7fz')).toBe(true)
   for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace')
   await expect(field).toHaveValue('')
@@ -55,7 +57,6 @@ test('agent: the prompt field keeps focus through screen taps and its text reach
 })
 
 test('terminal raw view: repeated taps keep focus and keys reach the pty', async ({ page, app }) => {
-  test.skip(process.platform !== 'win32', 'pwsh over ConPTY: Windows only')
   const sent = ptySent(page)
   await app.key('term').tap()
   await expect(app.term.panel).toBeVisible()

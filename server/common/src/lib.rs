@@ -100,6 +100,22 @@ impl Ctx {
 /// Per-project trash folder used instead of hard deletes.
 pub const TRASH: &str = ".hxgo-trash";
 
+/// Where hxgo keeps its saved state (editor session, terminals, UI state): `HXGO_DATA`, else
+/// `%LOCALAPPDATA%\hxgo` on Windows, else `$XDG_DATA_HOME/hxgo` or `~/.local/share/hxgo`. One answer
+/// for every part of the server, and never inside the runtime folder, which a release replaces.
+pub fn data_home() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("HXGO_DATA") {
+        return Some(PathBuf::from(d));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("hxgo"));
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+        .map(|d| d.join("hxgo"))
+}
+
 /// Split a wire path into checked components.
 pub fn split_wire(wire: &str) -> Result<Vec<&str>, String> {
     if wire.is_empty() || wire.starts_with(['/', '\\']) || wire.contains(':') {

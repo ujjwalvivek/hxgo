@@ -73,7 +73,7 @@ Tapping the pad never focuses an input, so the keyboard stays down. The keys tha
 | `gd` | `goto_definition` | Go to the definition, through the language server |
 | `i` | `insert_mode` | Start typing before the selection |
 
-Yank, delete and change share one register on the PC. They don't touch the phone's clipboard.
+Yank, delete and change share one register on the server. They don't touch the phone's clipboard.
 
 ### Touch
 
@@ -87,7 +87,7 @@ Yank, delete and change share one register on the PC. They don't touch the phone
 
 <p align="center"><img src="media/switcher.png" alt="Quick switcher" width="300"></p>
 
-`spc` opens one search box over everything. With nothing typed, it lists your open buffers, then your git repos, then the main commands. Start typing to fuzzy-search open buffers, every file in every project, repos and commands, ranked on the PC. Tap a result, or press Return on the keyboard to take the highlighted one.
+`spc` opens one search box over everything. With nothing typed, it lists your open buffers, then your git repos, then the main commands. Start typing to fuzzy-search open buffers, every file in every project, repos and commands, ranked on the server. Tap a result, or press Return on the keyboard to take the highlighted one.
 
 | Kind | Tap to |
 |---|---|
@@ -165,7 +165,7 @@ esc │ tab ← → ( ) { } [ ] ; " ' : = < > & | ! _ - ` # $ \ ↑ ↓ home end
 | **← → ↑ ↓**, **home**, **end** | Move the cursor |
 | Symbols | Insert that character. A single bracket or quote is auto-paired. |
 
-What you type appears at once and syncs to the PC in the background. With several cursors, text goes in at every one. The keyboard's own Backspace and Return work as you'd expect.
+What you type appears at once and syncs to the server in the background. With several cursors, text goes in at every one. The keyboard's own Backspace and Return work as you'd expect.
 
 **Completion.** When a language server is running, suggestions appear above the key row as you type. Tap one to insert it, and keep typing to narrow the list.
 
@@ -214,7 +214,7 @@ Each command folds into a block with its exit status and time. A failed block sh
 
 <p align="center"><img src="media/agent.png" alt="Agent" width="300"></p>
 
-The Agent panel runs the real opencode TUI on the PC, from your `.devlogs` folder. Tap the screen to type, and swipe up or down to scroll it.
+The Agent panel runs the real opencode or claude TUI on the server, from the code folder. Tap the agent's name in the header to switch between them; each keeps its own session. Tap the screen to type, and swipe up or down to scroll it.
 
 ```
 esc  ctrl  tab  ↑  ↓  ←  →  ↵  nl  /  @  !  C-x  C-p  C-c  pgup  pgdn

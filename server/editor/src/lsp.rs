@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 
 /// Languages hxgo starts servers for (kept small on purpose).
 pub const LANGUAGES: &[&str] =
-    &["rust", "typescript", "javascript", "tsx", "jsx", "html", "css", "scss", "json", "jsonc", "python", "zig", "markdown"];
+    &["rust", "typescript", "javascript", "tsx", "jsx", "html", "css", "scss", "json", "jsonc", "python", "zig", "markdown", "go"];
 
 /// Extra Python servers (not in languages.toml's python list).
 const EXTRA_PYTHON: &[(&str, &str, &[&str])] =
@@ -53,8 +53,11 @@ pub fn install_hint(name: &str) -> &'static str {
             "npm i -g vscode-langservers-extracted"
         }
         "pyright" => "npm i -g pyright",
-        "zls" => "winget install zigtools.zls",
-        "marksman" => "winget install Artempyanykh.Marksman",
+        "gopls" => "go install golang.org/x/tools/gopls@latest",
+        "zls" if cfg!(windows) => "winget install zigtools.zls",
+        "zls" => "the zls release from github.com/zigtools/zls (matching your zig)",
+        "marksman" if cfg!(windows) => "winget install Artempyanykh.Marksman",
+        "marksman" => "the marksman-linux-x64 release from github.com/artempyanykh/marksman",
         _ => "",
     }
 }

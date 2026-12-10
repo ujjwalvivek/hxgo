@@ -4,7 +4,7 @@ This is a summary. The source of truth is [`PROTOCOL.md`](../PROTOCOL.md).
 
 ## The idea
 
-The PC does all the work and the phone only draws. The server owns the editor state: open documents, selections, undo history, mode, scroll, terminals, and even which panel the phone had open. The phone sends small commands like `expand_selection` and gets back a snapshot of what's on screen. Because everything lives on the PC, the phone can sleep, lose signal, reload or be replaced, and it picks up where it left off.
+The server does all the work and the phone only draws. The server owns the editor state: open documents, selections, undo history, mode, scroll, terminals, and even which panel the phone had open. The phone sends small commands like `expand_selection` and gets back a snapshot of what's on screen. Because everything lives on the server, the phone can sleep, lose signal, reload or be replaced, and it picks up where it left off.
 
 ```mermaid
 flowchart LR
@@ -14,15 +14,15 @@ flowchart LR
     Q[(offline edit queue)]
   end
   TS["tailscale serve<br/>HTTPS + identity"]
-  subgraph PC["Windows PC: hxgo.exe on 127.0.0.1:8787"]
+  subgraph PC["datacenter: hxgo on 127.0.0.1:8787"]
     G[guards: identity, host, origin, one device]
     ED["hxgo-editor<br/>/ws/edit"]
     SV["hxgo-services<br/>/api, /ws/events, /ws/pty"]
     LSP[language servers]
-    PTY[pwsh and opencode TUI<br/>under ConPTY]
+    PTY[fish, and the opencode<br/>and claude TUIs]
     GIT[git CLI]
-    FS[(.devlogs projects)]
-    DATA[(%LOCALAPPDATA%\hxgo)]
+    FS[(sourcecode repos)]
+    DATA[(~/.local/share/hxgo)]
   end
   UI --> TS --> G
   XT --> TS
@@ -42,7 +42,7 @@ One Rust executable, built from the Cargo workspace in `server/`. Each crate bui
 | `hxgo-editor` | `/ws/edit`: `helix-core` documents and commands, tree-sitter highlighting, git gutter, language servers, frames, and the saved session |
 | `hxgo-services` | Projects, files, fuzzy find, the quick switcher, repos and git, terminals and the agent, UI state, the file watcher, the request guard, and the one-device session |
 
-Key libraries: `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork (pinned to a commit), `portable-pty` for ConPTY, `notify`, `nucleo` for fuzzy search, and `imara-diff` for the gutter.
+Key libraries: `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork (pinned to a commit), `portable-pty` for the terminals, `notify`, `nucleo` for fuzzy search, and `imara-diff` for the gutter.
 
 The subsystems talk over the event bus. For example, when the editor saves a file it publishes `Saved`, and the Git panel refreshes. The events are `FsChanged`, `Saved` and `GitChanged`.
 
@@ -90,13 +90,13 @@ HTTP JSON for:
 - git status, diff, stage, unstage, commit, push, fetch and pull
 - `/api/switch`: fuzzy ranking for the quick switcher over buffers, repos, files and commands
 - `/api/buffers` and `/api/shells`
-- `/api/state`: a JSON object owned by the UI (open panel, chosen repo, expanded folders and so on), saved on the PC
+- `/api/state`: a JSON object owned by the UI (open panel, chosen repo, expanded folders and so on), saved on the server
 
 `/ws/events` pushes `fs_changed`, `git_changed` and `saved` so the panels stay fresh.
 
 ### Terminals and the agent: `/ws/pty`
 
-Terminals live on the PC, keyed by an id, and reconnecting replays the last 1 MB of output. `kind=pwsh` runs PowerShell with a small hxgo profile that emits OSC 133 prompt marks, the command line and the current directory. The phone uses those marks to fold output into pass and fail blocks. `kind=opencode`, with `id=agent`, runs the real opencode TUI from the projects root. Output is sent as binary frames.
+Terminals live on the server, keyed by an id, and reconnecting replays the last 1 MB of output. The default kind runs fish (pwsh on Windows), which marks each prompt and command with OSC 133, including the command line; a small hxgo profile adds the current directory and a short prompt. The phone uses those marks to fold output into pass and fail blocks. `kind=opencode` (`id=agent`) and `kind=claude` (`id=claude`) run the real agent TUIs from the projects root. Output is sent as binary frames.
 
 ## Persistence
 
@@ -107,7 +107,7 @@ Terminals live on the PC, keyed by an id, and reconnecting replays the last 1 MB
 | UI state | `<data>\ui-state.json` | When the phone changes it |
 | Unsent edits | the phone's `localStorage` | On every keystroke |
 
-`<data>` is `HXGO_DATA`, or `%LOCALAPPDATA%\hxgo`. After a restart, buffers come back as they were, but undo history starts fresh, so `u` on a restored unsaved buffer goes back to the file on disk. Terminals respawn in the same folder with their old scrollback and a `--- hxgo restarted ---` line.
+`<data>` is `HXGO_DATA`, on datacenter `~/.local/share/hxgo`. After a restart, buffers come back as they were, but undo history starts fresh, so `u` on a restored unsaved buffer goes back to the file on disk. Terminals respawn in the same folder with their old scrollback and a `--- hxgo restarted ---` line.
 
 ## Security
 
@@ -115,8 +115,8 @@ Four layers check every request:
 
 1. **Loopback only.** The server binds to `127.0.0.1`. Only `tailscale serve` reaches it.
 2. **Identity.** `tailscale serve` adds `Tailscale-User-Login`. hxgo refuses requests without it, and checks it against `HXGO_ALLOW` if that's set. Dev mode skips this, and so may never run on 8787.
-3. **Host and Origin guard.** hxgo answers only to the PC's `*.ts.net` name, `localhost`, `127.0.0.1` and `HXGO_HOSTS`, which blocks DNS rebinding. `/api` calls need `X-Hxgo: 1` and must be same-origin. WebSocket upgrades need a matching `Origin`. So no other web page in your browser can drive hxgo.
-4. **One device at a time.** Each phone has a client id. A second device gets `busy` (close code 4409, or HTTP 409) until it takes over. The first device is then told `evicted` (4410). The PC frees the slot 30 seconds after its last socket closes. Requests with no client id, such as scripts and tests, aren't limited.
+3. **Host and Origin guard.** hxgo answers only to the server's `*.ts.net` name, `localhost`, `127.0.0.1` and `HXGO_HOSTS`, which blocks DNS rebinding. `/api` calls need `X-Hxgo: 1` and must be same-origin. WebSocket upgrades need a matching `Origin`. So no other web page in your browser can drive hxgo.
+4. **One device at a time.** Each phone has a client id. A second device gets `busy` (close code 4409, or HTTP 409) until it takes over. The first device is then told `evicted` (4410). The server frees the slot 30 seconds after its last socket closes. Requests with no client id, such as scripts and tests, aren't limited.
 
 Paths are checked on the server too: nothing outside the projects root can be read or written, and writes into `.git` are refused.
 

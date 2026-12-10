@@ -78,9 +78,9 @@ test('a bottom band sits under every view; keys and panels stop above it', async
   const fb = (await foot.boundingBox())!
   expect(fb.y + fb.height).toBeGreaterThanOrEqual(vp.height - 1)
   expect(fb.height).toBeGreaterThanOrEqual(20)
+  // panels slide in: measure once the slide has finished
   const above = async (testid: string) => {
-    const b = (await page.getByTestId(testid).boundingBox())!
-    expect(b.y + b.height, `${testid} ends above the band`).toBeLessThanOrEqual(fb.y + 1)
+    await expect.poll(async () => { const b = await page.getByTestId(testid).boundingBox(); return b ? b.y + b.height : Infinity }, { message: `${testid} ends above the band` }).toBeLessThanOrEqual(fb.y + 1)
   }
   await above('pad')
   await app.key('files').tap(); await above('panel-files'); await app.files.close.tap()

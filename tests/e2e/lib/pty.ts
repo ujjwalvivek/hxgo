@@ -1,12 +1,16 @@
-// Client for GET /ws/pty (PROTOCOL.md §3) that understands the OSC 133 / 633 / 7 marks.
+// Client for GET /ws/pty (PROTOCOL.md §3) that understands the OSC 133 / 633 / 7 marks, from
+// fish (Linux) or pwsh (Windows).
 import WebSocket from 'ws'
 import { wsBase, wsOpts } from './env'
 
 const ST = '(?:\\x1b\\\\|\\x07)'
 export const RE = {
-  A: new RegExp(`\\x1b\\]133;A${ST}`, 'g'),
+  // fish adds parameters (A;click_events=1, C;cmdline_url=...); pwsh sends the bare marks
+  A: new RegExp(`\\x1b\\]133;A(?:;[^\\x07\\x1b]*)?${ST}`, 'g'),
   B: new RegExp(`\\x1b\\]133;B${ST}`, 'g'),
-  C: new RegExp(`\\x1b\\]133;C${ST}`, 'g'),
+  C: new RegExp(`\\x1b\\]133;C(?:;[^\\x07\\x1b]*)?${ST}`, 'g'),
+  /** fish's command line, inside its C mark */
+  CMDLINE: new RegExp(`\\x1b\\]133;C;cmdline_url=([^\\x07\\x1b;]*)${ST}`, 'g'),
   D: new RegExp(`\\x1b\\]133;D(?:;(-?\\d+))?${ST}`, 'g'),
   E: new RegExp(`\\x1b\\]633;E;([^\\x07\\x1b]*)${ST}`, 'g'),
   CWD: new RegExp(`\\x1b\\]7;file://([^\\x07\\x1b]*)${ST}`, 'g'),
@@ -27,8 +31,10 @@ export class Pty {
       // output may arrive as binary frames that split UTF-8 sequences: decode as a stream
       const s = typeof d === 'string' ? d : this.dec.decode(d as Buffer, { stream: true })
       this.out += s
-      // ConPTY asks where the cursor is before it prints; a real xterm answers this.
+      // ConPTY and fish ask where the cursor is before they print; a real xterm answers this.
       if (s.includes('\x1b[6n')) this.send('\x1b[1;1R')
+      // fish waits (up to 10 s) for the terminal's device attributes before its first prompt
+      if (s.includes('\x1b[0c') || s.includes('\x1b[c')) this.send('\x1b[?62;22c')
     })
     ws.on('close', () => (this.closed = true))
   }
@@ -81,4 +87,12 @@ export class Pty {
     await this.waitFor(RE.B, mark + (m.index ?? 0), 5_000).catch(() => {})
     return { raw: s, text: plain(s), exit: m[1] === undefined ? null : Number(m[1]) }
   }
+}
+
+/** The command line a shell reported for the command in `raw`: pwsh's 633;E or fish's 133;C cmdline_url. */
+export function cmdline(raw: string): string | null {
+  const e = [...raw.matchAll(RE.E)][0]
+  if (e) return e[1]
+  const c = [...raw.matchAll(RE.CMDLINE)][0]
+  return c ? decodeURIComponent(c[1]) : null
 }

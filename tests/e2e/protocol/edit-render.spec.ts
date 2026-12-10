@@ -134,11 +134,14 @@ test('diagnostics are well formed and agree with the line marks and counts', asy
 test('LSP reports a type error (opt-in: HXGO_E2E_LSP=1, needs rust-analyzer)', async ({ ed }) => {
   test.skip(!process.env.HXGO_E2E_LSP, 'set HXGO_E2E_LSP=1 when rust-analyzer is installed')
   test.setTimeout(90_000)
-  writeDisk('alpha/src/bad.rs', 'pub fn f() -> i32 {\n    "not a number"\n}\n')
+  // a crate of its own: rust-analyzer only checks files in a crate's module tree, and alpha's
+  // working tree must stay as the fixture made it
+  writeDisk('beta/ra/Cargo.toml', '[package]\nname = "ra"\nversion = "0.1.0"\nedition = "2021"\n')
+  writeDisk('beta/ra/src/lib.rs', 'pub fn f() -> i32 {\n    "not a number"\n}\n')
   try {
     const mark = ed.log.length
-    await ed.open('alpha/src/bad.rs')
-    const f = await ed.waitFor<any>((m) => m.t === 'frame' && m.doc.path === 'alpha/src/bad.rs' && m.diags.some((d: any) => d.sev === 'error'), mark, 80_000)
+    await ed.open('beta/ra/src/lib.rs')
+    const f = await ed.waitFor<any>((m) => m.t === 'frame' && m.doc.path === 'beta/ra/src/lib.rs' && m.diags.some((d: any) => d.sev === 'error'), mark, 80_000)
     expect(f.lines.find((l: any) => l.n === 1).diag).toBe('error')
     expect(f.status.diags.e).toBeGreaterThan(0)
   } finally { await ed.command('q!') }

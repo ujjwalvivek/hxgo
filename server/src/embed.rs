@@ -1,6 +1,6 @@
 //! Single-binary release (`--features embed`): the web app and the tree-sitter runtime
 //! (grammars + queries) are built into the exe. The runtime is unpacked once to
-//! `%LOCALAPPDATA%\hxgo\runtime-<version>-<size>` on first start.
+//! `~/.cache/hxgo/runtime-<version>-<size>` (Windows: `%LOCALAPPDATA%\hxgo\...`) on first start.
 use axum::{
     http::{header, StatusCode, Uri},
     response::{IntoResponse, Response},
@@ -29,7 +29,12 @@ pub async fn web(uri: Uri) -> Response {
 
 /// Unpack the built-in runtime if needed and return its folder.
 pub fn runtime() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("hxgo");
+    let cache = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+    };
+    let base = cache.unwrap_or_else(std::env::temp_dir).join("hxgo");
     let dir = base.join(format!("runtime-{}-{}", env!("CARGO_PKG_VERSION"), RUNTIME_ZIP.len()));
     if dir.join(".ok").exists() {
         return Some(dir);
