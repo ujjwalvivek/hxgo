@@ -2,13 +2,30 @@
   import { editor } from '../lib/editor.svelte.js'
   import { app } from '../lib/app.svelte.js'
   import Icon from './Icon.svelte'
+  import { api, qs } from '../lib/api.js'
   let { prompt = $bindable(null) } = $props()
   const v = $derived(editor.view)
   const st = $derived(v?.status || {})
   let now = $state(Date.now())
   $effect(() => { const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
   const flash = $derived(editor.msg && now - editor.msg.at < 6000 ? editor.msg : null)
-  const text = $derived(flash?.text || st.msg || (st.sel ? `sel: ${st.sel}` : ''))
+  // blame for the cursor's line, as "author · when · subject": shown for a plain cursor, while the
+  // selection's node name ("sel: closure") takes over once something is selected
+  let blame = $state('')
+  const selected = $derived((v?.sels || []).length > 1 || (v?.sels || []).some((r) => r.to - r.from > 1))
+  const line = $derived(Number((st.pos || '').split(':')[0]) || 0)
+  let bt = 0
+  $effect(() => {
+    const d = v?.doc, l = line
+    clearTimeout(bt)
+    if (!d?.path || d.modified || !l || !d.path.includes('/')) { blame = ''; return }
+    const [project, ...rest] = d.path.split('/')
+    bt = setTimeout(async () => {
+      try { const r = await api('/api/git/blame?' + qs({ project, path: rest.join('/'), line: l })); blame = r.blame ? `${r.blame.author} · ${r.blame.when} · ${r.blame.summary}` : '' } catch { blame = '' }
+    }, 350)
+  })
+  const text = $derived(flash?.text || st.msg || (selected && st.sel ? `sel: ${st.sel}` : blame || (st.sel ? `sel: ${st.sel}` : '')))
+  const isBlame = $derived(!flash && !st.msg && !selected && !!blame)
   const level = $derived(flash?.level || 'info')
   // language server for this buffer: {name, state: starting|ready|error|none, detail, progress} from the engine
   const lsp = $derived(st.lsp || null)
@@ -55,7 +72,7 @@
       </div>
     {/if}
     <span data-testid="status-mode" class="mode" class:ins={v?.mode === 'insert'} class:sel={v?.mode === 'select'}>{v?.mode === 'insert' ? 'INS' : v?.mode === 'select' ? 'SEL' : 'NOR'}</span>
-    <span class="ell msg {level}" data-testid="status-msg">{#if flash}<Icon n={level === 'error' ? 'err' : level === 'warn' ? 'warn' : 'check'} size="11px" />{/if}{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
+    <span class="ell msg {level}" class:blame={isBlame} data-testid="status-msg">{#if flash}<Icon n={level === 'error' ? 'err' : level === 'warn' ? 'warn' : 'check'} size="11px" />{/if}{text}</span><span class="vh" data-testid="status-sel">{st.sel || ''}</span>
     {#if lag}<span class="seg pend" data-testid="pending" title="edits waiting for the PC"><Icon n="ring" size="10px" spin={editor.conn === 'open'} />{editor.pending}</span>{/if}
     {#if st.sels > 1}<span class="seg acc">{st.sels} sel</span>{/if}
     {#if v?.doc?.lang || lsp}
@@ -103,4 +120,5 @@
   .chips { flex-shrink: 0; display: flex; gap: var(--gap); padding: 2px; overflow-x: auto; background: var(--hx-night); border-top: 1px solid var(--hx-border); }
   .chips button { flex-shrink: 0; height: 28px; padding: 0 10px; background: var(--hx-surface); color: var(--hx-fg); }
   .chips button::before { content: ':'; color: var(--hx-muted); }
+  .msg.blame { color: var(--hx-muted); font-size: 10.5px; }
 </style>

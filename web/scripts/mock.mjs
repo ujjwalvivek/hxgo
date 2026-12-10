@@ -11,7 +11,7 @@ import { WebSocketServer } from 'ws'
 
 const PORT = Number(process.env.PORT || 8788)
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')
-const ROOT = 'C:\\Users\\Vivi\\.devlogs'
+const ROOT = '/mnt/datapool/4/sourcecode'
 
 // ---------------- files / git
 const FILES = {
@@ -113,13 +113,13 @@ function key(k) {
 // ---------------- pty
 const ESC = '\x1b', ST = '\x1b\\'
 const osc = (s) => `${ESC}]${s}${ST}`
-const prompt = () => osc('133;A') + osc('7;file:///C:/Users/Vivi/.devlogs/notes-cli') + `\x1b[38;5;175mPS notes-cli>\x1b[0m ` + osc('133;B')
+const prompt = () => osc('133;A') + osc('7;file:///mnt/datapool/4/sourcecode/notes-cli') + `\x1b[38;2;154;59;38mnotes-cli>\x1b[0m ` + osc('133;B')
 const OUT = {
-  'cargo run': [0, '\x1b[1;32m   Compiling\x1b[0m notes-cli v0.1.0\r\n\x1b[1;32m    Finished\x1b[0m dev in 0.8s\r\n\x1b[1;32m     Running\x1b[0m `target\\debug\\notes-cli.exe`\r\nhello · world\r\n'],
+  'cargo run': [0, '\x1b[1;32m   Compiling\x1b[0m notes-cli v0.1.0\r\n\x1b[1;32m    Finished\x1b[0m dev in 0.8s\r\n\x1b[1;32m     Running\x1b[0m `target/debug/notes-cli`\r\nhello · world\r\n'],
   'cargo test': [101, '\x1b[1;32m   Compiling\x1b[0m notes-cli v0.1.0\r\n' + Array.from({ length: 9 }, (_, i) => `test tests::case_${i} ... ok\r\n`).join('') +
     'test tests::reverse ... \x1b[31mFAILED\x1b[0m\r\n\r\nfailures:\r\n---- tests::reverse stdout ----\r\nthread \'tests::reverse\' panicked at src/main.rs:13:9:\r\nassertion `left == right` failed\r\n\x1b[31merror\x1b[0m: test failed, to rerun pass `--bin notes-cli`\r\n'],
   'git status': [0, 'On branch main\r\nYour branch is ahead of \'origin/main\' by 1 commit.\r\n\r\nChanges to be committed:\r\n\t\x1b[32mmodified:   src/main.rs\x1b[0m\r\n\r\nChanges not staged for commit:\r\n\t\x1b[31mmodified:   Cargo.toml\x1b[0m\r\n'],
-  ls: [0, '\r\n    Directory: C:\\Users\\Vivi\\.devlogs\\notes-cli\r\n\r\nMode  LastWriteTime  Length Name\r\n----  -------------  ------ ----\r\nd---- 12/3/2026      src\r\n-a--- 12/3/2026  120 Cargo.toml\r\n-a--- 12/3/2026   12 README.md\r\n'],
+  ls: [0, 'Cargo.toml  README.md  src\r\n'],
   cls: [0, '\x1b[2J\x1b[H'],
 }
 let uiState = {}
@@ -148,16 +148,16 @@ function ptyInput(s, d) {
 }
 
 // ---------------- fake opencode TUI (kind=opencode): alt screen, box-drawn input, mouse reporting
-const oc = { cols: 80, rows: 24, input: '', msgs: [['assistant', 'opencode (mock) in C:\\Users\\Vivi\\.devlogs. Ask me anything.']], log: '', clients: new Set(), started: false }
+const oc = { cols: 80, rows: 24, input: '', msgs: [['assistant', 'opencode (mock) in /mnt/datapool/4/sourcecode. Ask me anything.']], log: '', clients: new Set(), started: false }
 oc.out = (d) => { oc.log = (oc.log + d).slice(-262144); for (const c of oc.clients) c.send(Buffer.from(d, 'utf8'), { binary: true }) }
 function ocDraw() {
   const W = oc.cols, H = oc.rows, at = (r, c) => `\x1b[${r};${c}H`
   const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t.padEnd(n))
   let o = '\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[H\x1b[48;2;29;9;18m'
-  o += at(1, 1) + '\x1b[1;38;2;211;146;167m' + fit(' opencode  \x1b[0;38;2;143;97;114mBuild · claude-sonnet', W + 22) + '\x1b[0m'
+  o += at(1, 1) + '\x1b[1;38;2;154;59;38m' + fit(' opencode  \x1b[0;38;2;111;102;90mBuild · claude-sonnet', W + 22) + '\x1b[0m'
   const body = []
   for (const [who, t] of oc.msgs) {
-    body.push(who === 'user' ? '\x1b[38;2;211;146;167m▌ \x1b[38;2;241;209;217m' : '\x1b[38;2;156;196;168m▌ \x1b[38;2;217;182;193m')
+    body.push(who === 'user' ? '\x1b[38;2;154;59;38m▌ \x1b[38;2;43;38;32m' : '\x1b[38;2;63;122;42m▌ \x1b[38;2;60;53;45m')
     const words = t.split(' '); let line = ''
     for (const w of words) { if ((line + w).length > W - 4) { body[body.length - 1] += line; body.push('  '); line = '' } line += w + ' ' }
     body[body.length - 1] += line + '\x1b[0m'; body.push('')
@@ -165,9 +165,9 @@ function ocDraw() {
   const top = 3, room = H - 7
   body.slice(-room).forEach((l, i) => (o += at(top + i, 1) + l))
   const bx = H - 4
-  o += '\x1b[38;2;114;49;74m' + at(bx, 1) + '┌' + '─'.repeat(W - 2) + '┐' + at(bx + 1, 1) + '│' + at(bx + 1, W) + '│' + at(bx + 2, 1) + '└' + '─'.repeat(W - 2) + '┘'
-  o += at(H, 1) + '\x1b[38;2;143;97;114m' + fit(' tab agents  ctrl+p commands  ctrl+x leader  esc interrupt', W) + '\x1b[0m'
-  o += at(bx + 1, 3) + '\x1b[38;2;241;209;217m> ' + oc.input.slice(-(W - 7)) + '\x1b[?25h'
+  o += '\x1b[38;2;193;183;169m' + at(bx, 1) + '┌' + '─'.repeat(W - 2) + '┐' + at(bx + 1, 1) + '│' + at(bx + 1, W) + '│' + at(bx + 2, 1) + '└' + '─'.repeat(W - 2) + '┘'
+  o += at(H, 1) + '\x1b[38;2;111;102;90m' + fit(' tab agents  ctrl+p commands  ctrl+x leader  esc interrupt', W) + '\x1b[0m'
+  o += at(bx + 1, 3) + '\x1b[38;2;43;38;32m> ' + oc.input.slice(-(W - 7)) + '\x1b[?25h'
   oc.out(o)
 }
 function ocInput(d) {

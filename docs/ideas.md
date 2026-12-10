@@ -27,13 +27,13 @@ The filter: a feature has to complement what's there, not bloat it. Not doing: a
 | fonecode | hxgo | Batch |
 |---|---|---|
 | Several files open, each with its own dirty state | ✓ (buffers, swipe and switcher) | |
-| Find and replace | ◐ (`/`, `n`, Helix select and change; no replace bar) | 5 |
+| Find and replace | ✓ (the find bar: quick switcher → "find and replace", with replace and replace all) | |
 | Go to line | ✓ (`:N`) | |
 | Recent files | ◐ (open buffers in the switcher); enough | |
 | Markdown preview | ✓ (0.5) | |
 | Image preview | ✓ (0.5) | |
 | Git gutter | ✓ | |
-| Blame for the cursor line | ✗ | 5 |
+| Blame for the cursor line | ✓ (0.5.3): in the status bar for a plain cursor | |
 | Reload when an agent edits the file | ✓ (clean buffers reload; dirty ones warn) | |
 | Open at a file from a link (`?file=`) | ✓ (0.5) | |
 | `:unwrapmd` (helide only) | ✓ (0.5) | |
@@ -50,7 +50,7 @@ The filter: a feature has to complement what's there, not bloat it. Not doing: a
 | Stash and pop | ✓ (0.5) | |
 | Push with upstream (`-u`) | ✓ (already: a first push sets it) | |
 | Commit graph, commit details | ✓ commit details (0.5); no graph | |
-| Abort a merge, ours/theirs on conflicts | ✗ | 5 |
+| Abort a merge, ours/theirs on conflicts | ✗, not planned (decided): the terminal is right there | |
 | Clone, init, worktrees | ◐ (new project can `git init`); sourcecode-sync clones repos | |
 
 ### Shell
@@ -80,6 +80,6 @@ The TUIs already do what fonecode built by hand: model, agent and variant picker
 2. ✓ Reading: markdown preview, `:unwrapmd`.
 3. ✓ Git at helide's level: hunk staging, branches, stash, push with upstream.
 4. ✓ Agent: paste or pick an image (uploaded to the server, its path pasted into the prompt), and upload in Files.
-5. What's left in the table (find and replace bar, blame, commit graph, conflicts), only as use shows they're missed.
+5. ✓ Find and replace (already there), blame in the status bar; conflict tools skipped. The table is done; new rows only as real use asks for them.
 
 Each batch is deployed to datacenter for checking on the phone before the next one starts.

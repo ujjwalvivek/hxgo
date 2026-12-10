@@ -2,6 +2,10 @@
 
 A phone-first, Helix-style code editor: helide-web's counterpart for the phone. It runs on a Linux server next to your code and opens on your iPhone over Tailscale. It includes files, fuzzy search, git, persistent fish terminals, and the opencode and claude agents. `hxgo-linux-x86_64` is a single file: the web app and the syntax grammars are built in.
 
+## What's new in 0.5.3
+- Blame in the status bar: with a plain cursor it shows who last changed the line, when, and the commit's subject. Selecting something brings back the selection's name.
+- The README is text again, with one picture.
+
 ## What's new in 0.5.2
 - Images paste anywhere: long-press Paste (or the paste key) with an image on the clipboard. In the agent and the terminal its uploaded path goes in at the prompt; in the editor it's saved next to the open file and its name typed in (`![](name)` in Markdown).
 - Uploads go through a sheet: photos, camera, files or the clipboard, a list of what you chose, then send. From the agent's **img** key and an open folder's upload button.

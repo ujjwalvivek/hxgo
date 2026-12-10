@@ -17,7 +17,7 @@ helix-stdx = { git = "https://github.com/ujjwalvivek/helide-rs", rev = "4b6f9332
 
 [package]
 name = "hxgo"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 
 [dependencies]

@@ -208,6 +208,13 @@ test('amend folds changes into the last commit; undo takes an unpushed commit ba
   git(g, 'reset', '-q'); fs.rmSync(path.join(g, 'amend.txt')); fs.rmSync(path.join(g, 'amend2.txt'))
 })
 
+test('blame: who last changed a line, and null for an uncommitted one', async ({ api }) => {
+  const b = await api.get('/api/git/blame?project=alpha&path=src/lib.rs&line=1')
+  expect(b.blame).toMatchObject({ summary: 'init alpha', author: expect.any(String), when: expect.any(String), hash: expect.stringMatching(/^[0-9a-f]{12}$/) })
+  const n = await api.get('/api/git/blame?project=alpha&path=notes.txt&line=1')
+  expect(n.blame).toBeNull()
+})
+
 test('commit with nothing staged or no message is an error', async ({ api }) => {
   await api.fail('POST', '/api/git/commit', { project: 'gamma', message: 'nothing' })
   writeDisk('gamma/c.txt', 'c\n')

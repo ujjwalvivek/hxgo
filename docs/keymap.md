@@ -185,6 +185,7 @@ What you type appears at once and syncs to the server in the background. With se
 | `:reload` | Reload from disk, discarding your changes |
 | `:new` | New scratch buffer |
 | `:buffers`, `:ls` | List open buffers |
+| (status bar) | With a plain cursor, the status bar shows who last changed the line, when, and the commit's subject (blame). Once something is selected it names the selection instead. |
 | `:log-open` | The server's log (its last 400 lines) in a scratch buffer: search and copy it like text. Also "server log" in the quick switcher. |
 | `:unwrapmd`, `:unwrap-md` | helide's: join hard-wrapped Markdown prose into one line per paragraph, in the selection, or the whole file when it is Markdown. `u` undoes it. |
 

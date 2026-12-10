@@ -285,6 +285,8 @@ Errors: non-2xx with `{"error":"…"}`.
   `message` it keeps the old one (`--amend --no-edit`).
 - `POST /api/git/undo` `{"project"}` → `reset --soft HEAD~1`: the last commit goes, its changes stay staged; reply
   `{"ok","subject"}`. Refused for the first commit and once the commit is on the upstream.
+- `GET /api/git/blame?project&path&line` (1-based) → `{"blame":{"hash","author","when","summary"}}`, or `{"blame":null}` for a line that
+  isn't committed or a file that isn't tracked. The status bar asks for the cursor's line while the buffer has no unsaved edits.
 - `GET /api/git/show?project&hash` → one commit: `{"hash","author","when","subject","body","files":[{"path","status","add","del"}]}`
   (a merge lists what it brought in, against its first parent). With `&path=` → `{"diff"}`, that file's change in it.
 - `POST /api/git/push` sets the upstream (`push -u origin HEAD`) on a branch's first push.

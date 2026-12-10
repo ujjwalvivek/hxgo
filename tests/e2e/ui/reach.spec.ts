@@ -272,3 +272,10 @@ test('an image pasted in the agent is uploaded and its path pasted; the viewer c
   })
   await expect(page.getByTestId('image-viewer')).toBeHidden()
 })
+
+test('the status bar shows blame for the cursor line, and the node name once something is selected', async ({ app, ed }) => {
+  await show(ed, app, 'alpha/src/lib.rs')
+  await expect(app.status.msg).toContainText('init alpha', { timeout: 5000 })
+  await app.key('expand_selection').tap()
+  await expect(app.status.msg).toContainText('sel:')
+})

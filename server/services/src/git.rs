@@ -35,6 +35,7 @@ pub fn routes() -> Router<S> {
         .route("/api/git/stash", post(stash))
         .route("/api/git/show", get(show))
         .route("/api/git/undo", post(undo))
+        .route("/api/git/blame", get(blame))
         .route("/api/git/commit", post(commit))
         .route("/api/git/push", post(push))
         .route("/api/git/fetch", post(fetch))
@@ -662,6 +663,42 @@ async fn undo(State(s): State<S>, Json(b): Json<ProjectB>) -> ApiResult<Json<Val
     let subject = must(&dir, &["log", "-1", "--format=%s"], None).await?.stdout.trim().to_string();
     must(&dir, &["reset", "-q", "--soft", "HEAD~1"], None).await?;
     Ok(done(&s, &b.project, json!({ "ok": true, "subject": subject })))
+}
+
+#[derive(Deserialize)]
+struct BlameQ {
+    project: String,
+    path: String,
+    /// 1-based
+    line: usize,
+}
+
+/// Who last changed one line: for the status bar's blame line. `null` when the line isn't
+/// committed yet or the file isn't tracked.
+async fn blame(State(s): State<S>, Query(q): Query<BlameQ>) -> ApiResult<Json<Value>> {
+    let dir = project(&s, &q.project)?;
+    let path = rel_paths(std::slice::from_ref(&q.path))?.remove(0);
+    let range = format!("{},{}", q.line.max(1), q.line.max(1));
+    let o = run(&dir, &["blame", "--porcelain", "-L", &range, "--", &path], None).await?;
+    if !o.ok {
+        return Ok(Json(json!({ "blame": null })));
+    }
+    let mut it = o.stdout.lines();
+    let hash = it.next().and_then(|l| l.split(' ').next()).unwrap_or("").to_string();
+    if hash.is_empty() || hash.chars().all(|c| c == '0') {
+        return Ok(Json(json!({ "blame": null })));
+    }
+    let (mut author, mut time, mut summary) = (String::new(), 0u64, String::new());
+    for l in it {
+        if let Some(v) = l.strip_prefix("author ") {
+            author = v.to_string();
+        } else if let Some(v) = l.strip_prefix("author-time ") {
+            time = v.parse().unwrap_or(0);
+        } else if let Some(v) = l.strip_prefix("summary ") {
+            summary = v.to_string();
+        }
+    }
+    Ok(Json(json!({ "blame": { "hash": &hash[..hash.len().min(12)], "author": author, "when": ago(time), "summary": summary } })))
 }
 
 // --- one commit ----------------------------------------------------------------------------
