@@ -18,7 +18,7 @@
 
 ---
 
-hxgo turns a phone into a real code editor. A single Rust program on your Windows PC runs the Helix editing engine, the language servers, git, PowerShell and opencode. The phone opens it over Tailscale as a home-screen app that only draws the screen and sends taps. You edit with two thumbs on an on-screen pad, and the iOS keyboard comes up only when you're typing.
+hxgo turns a phone into a real code editor. It is helide-web's counterpart for the phone: a single Rust program on the home server runs the Helix editing engine, the language servers, git, fish, opencode and claude. The phone opens it over Tailscale as a home-screen app that only draws the screen and sends taps. You edit with two thumbs on an on-screen pad, and the iOS keyboard comes up only when you're typing.
 
 There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Everything lives on the PC, so you can close the app, lose signal or restart the server and come back to exactly where you were.
 
@@ -53,7 +53,7 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 <tr>
 <td><b>Quick switcher.</b> One fuzzy search over open buffers, files, repos and commands, ranked on the PC.</td>
 <td><b>Key grid.</b> Every Helix command that doesn't fit on the pad, including text objects.</td>
-<td><b>Files.</b> Every project under <code>.devlogs</code>, with git markers and fuzzy find.</td>
+<td><b>Files.</b> Every repo in the code folder (the same one helide-web opens), with git markers and fuzzy find.</td>
 </tr>
 </table>
 
@@ -67,8 +67,8 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 </tr>
 <tr>
 <td><b>Git.</b> Pick a repo, read the diff, stage, commit, push and pull.</td>
-<td><b>Terminal.</b> Persistent PowerShell 7 on the PC. Each command folds into a block that passes or fails, and an error's <code>file:line</code> opens in the editor.</td>
-<td><b>Agent.</b> The real opencode TUI, running in a terminal on the PC, with keys for its shortcuts.</td>
+<td><b>Terminal.</b> Persistent fish shells on the server. Each command folds into a block that passes or fails, and an error's <code>file:line</code> opens in the editor.</td>
+<td><b>Agent.</b> The real opencode or claude TUI, running in a terminal on the server, with keys for their shortcuts. Tap the name in the header to switch.</td>
 </tr>
 </table>
 
@@ -82,16 +82,15 @@ There's no `contenteditable` and nothing for iOS to zoom into or scroll away. Ev
 
 ## Quick start
 
-On the PC, in PowerShell 7:
+hxgo runs on datacenter, next to helide-web. From a checkout on marchy:
 
-```powershell
-cd C:\Users\Vivi\.devlogs\hxgo
-./run.ps1
+```
+deploy/deploy.sh
 ```
 
-`run.ps1` builds the web app, the grammars and the server, points `tailscale serve` at it and prints `Phone URL: https://<pc>.<tailnet>.ts.net`. Open that URL in Safari on your phone and choose **Share > Add to Home Screen**.
+It builds the web app, the server and (the first time) the grammars, copies them to `~/Homelab/hxgo` on datacenter, restarts the `hxgo` user service and makes sure `tailscale serve` has it on port 8446. Open `https://datacenter.<tailnet>.ts.net:8446`, or `http://hxgo.home`, in Safari on the phone and choose **Share > Add to Home Screen**.
 
-Read [docs/setup.md](docs/setup.md) for prerequisites, language servers, configuration and troubleshooting.
+Read [docs/setup.md](docs/setup.md) for the details, and for the original Windows setup.
 
 ## Docs
 
@@ -104,6 +103,6 @@ Read [docs/setup.md](docs/setup.md) for prerequisites, language servers, configu
 
 ## Stack
 
-Rust with `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork, `portable-pty` over ConPTY, `notify`, `nucleo` and `imara-diff`. Svelte 5 and Vite on the phone, with xterm.js for the terminals. The theme is cat rose in JetBrains Mono Nerd Font.
+Rust with `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork, `portable-pty`, `notify`, `nucleo` and `imara-diff`. Svelte 5 and Vite on the phone, with xterm.js for the terminals. The theme is paper, helide-web's, with rose as a second theme, in JetBrains Mono Nerd Font.
 
-<p align="center"><img src="docs/media/icon.svg" alt="" width="48"></p>
+<p align="center"><img src="media/svg/hxgo.svg" alt="" width="48"></p>

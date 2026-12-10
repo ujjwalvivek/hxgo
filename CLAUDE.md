@@ -1,8 +1,10 @@
 # hxgo
 
-Phone-only code server built on the Helix fork **ujjwalvivek/helide-rs**. Project folder: `C:\Users\Vivi\.devlogs\hxgo`.
+Phone-only code server built on the Helix fork **ujjwalvivek/helide-rs**: helide-web's counterpart for the phone. Project folder: `~/Projects/claude.proj/hxgo` on marchy.
 
-Build this project on this Windows PC, from start to deploy-ready, natively (pwsh, cargo, npm). Everything below was already decided; don't re-ask it.
+**Now (2026-12-11):** it runs on datacenter as the user service `hxgo`, on tailscale serve :8446 and `http://hxgo.home`, over the same code folder as helide-web (`/mnt/datapool/4/sourcecode`). Terminals are fish; the agent tab runs opencode or claude. Theme paper (helide-web's), rose kept as a second theme. Deploy with `deploy/deploy.sh` from marchy; see docs/setup.md. Vivek checks changes on the live deploy, as with helide-web.
+
+The rest of this file is the original Windows brief, kept for its design decisions; where it says Windows, pwsh or ConPTY, read datacenter, fish and a Linux pty.
 
 ## Goal
 A **phone-only** code server that doesn't suck. It's a PWA reached over Tailscale. This Windows box is isolated: only Tailscale runs here, there's no existing code, and projects get built from scratch, often with opencode on free models. The iPad and PCs are already covered (Helix fork over ttyd or SSH), so don't optimise for them.

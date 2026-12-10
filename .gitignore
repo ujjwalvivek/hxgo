@@ -7,4 +7,5 @@ server/runtime/sources/
 spike/target/
 server/runtime/queries/
 server/runtime/hxgo-profile.ps1
+server/runtime/hxgo-profile.fish
 server/runtime.zip

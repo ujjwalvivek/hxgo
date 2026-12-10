@@ -1,10 +1,30 @@
 # Setting up hxgo
 
-This guide takes you from a fresh Windows PC to hxgo on your phone's home screen.
+## On datacenter (current)
 
-## 1. Prerequisites
+hxgo runs on datacenter as the user service `hxgo`, next to helide-web, and opens the same code folder, `/mnt/datapool/4/sourcecode`.
 
-### On the PC
+| Piece | Where |
+|---|---|
+| Binary, web app, grammars | `~/Homelab/hxgo` (`hxgo`, `web/`, `runtime/`) |
+| Start script | `~/Homelab/hxgo/run.sh`, from `deploy/run.sh` |
+| Service | `~/.config/systemd/user/hxgo.service`, from `deploy/hxgo.service`, copied to `~/Homelab/units` |
+| State (buffers, terminals, UI) | `~/.local/share/hxgo` |
+| Phone URL | `https://datacenter.<tailnet>.ts.net:8446` (`tailscale serve --bg --https=8446 http://127.0.0.1:8787`), and `http://hxgo.home`, a Caddy redirect to it |
+
+To update it, run `deploy/deploy.sh` on marchy (add `--grammars` to rebuild the grammars). It builds on marchy and copies the results over; marchy needs Rust, Node and a C compiler, datacenter needs nothing extra. A restart brings back the open buffers and terminals, but a terminal's running program is lost, so save first.
+
+On Linux the terminals run fish (`HXGO_SHELL` picks another shell). fish 4 already sends the OSC 133 marks the command blocks are cut from; `server/services/src/fish-marks.fish` adds the folder (OSC 7) and a short prompt after your own config. The agent tab runs opencode or claude, found on PATH, in `~/.local/bin`, `~/.bun/bin` or `~/.opencode/bin`, or set with `HXGO_OPENCODE` and `HXGO_CLAUDE`. run.sh takes the login shell's PATH, because at boot the service starts before the desktop login gives systemd its PATH.
+
+Logs: `journalctl --user -u hxgo`.
+
+## On Windows (the original setup)
+
+hxgo was first built for a Windows PC. The code still supports it; the rest of this guide takes you from a fresh Windows PC to hxgo on your phone's home screen.
+
+### 1. Prerequisites
+
+#### On the PC
 
 | Tool | Why | Check |
 |---|---|---|
@@ -18,18 +38,18 @@ This guide takes you from a fresh Windows PC to hxgo on your phone's home screen
 | [opencode](https://opencode.ai) (optional) | the Agent panel | `opencode --version` |
 | Language servers (optional) | diagnostics, completion, hover, go to definition. See [section 5](#5-language-servers). | |
 
-### On the phone
+#### On the phone
 
 Tailscale, signed in to the **same tailnet** as the PC, and Safari. hxgo is built for iPhone. Android phones in Chrome work too.
 
-### Tailnet settings
+#### Tailnet settings
 
 `tailscale serve` needs HTTPS certificates. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on:
 
 1. **MagicDNS**
 2. **HTTPS Certificates**
 
-## 2. Build and run
+### 2. Build and run
 
 ```powershell
 cd C:\Users\Vivi\.devlogs\hxgo
@@ -47,7 +67,7 @@ cd C:\Users\Vivi\.devlogs\hxgo
 
 Leave the window open, because closing it stops hxgo. `tailscale serve --bg` keeps its setting across reboots, so after a reboot you only need to run `./run.ps1` again.
 
-### Options
+#### Options
 
 | Command | Does |
 |---|---|
@@ -60,11 +80,11 @@ Leave the window open, because closing it stops hxgo. `tailscale serve --bg` kee
 
 Dev mode refuses to run on 8787, because `tailscale serve` exposes that port to your tailnet.
 
-## 3. Your projects
+### 3. Your projects
 
 Every sub-folder of `%USERPROFILE%\.devlogs` is a project, and hxgo itself is one of them. The Files panel lists them all. The Git panel lists those that are git repos. **New project** in the Files panel creates a folder, with `git init` if you want it.
 
-## 4. Open it on the phone
+### 4. Open it on the phone
 
 1. Turn Tailscale on on the phone.
 2. Open the URL `run.ps1` printed, `https://<pc-name>.<tailnet>.ts.net`, in Safari.
@@ -75,11 +95,11 @@ To find the URL later, look up the PC in the Tailscale app, or run `(tailscale s
 
 hxgo opens only on phones. A tablet or desktop browser gets a "hxgo runs on a phone" notice and never connects, so it can't take the session from your phone. During development, add `?anysize` to the URL to skip the check.
 
-### One device at a time
+#### One device at a time
 
 Only one phone drives hxgo at a time. If you open it on a second device, that device shows **hxgo is open on another device**. Tap **use it here** to take over. The first device then shows **hxgo moved to another device**. Your buffers, terminals and panels stay on the PC and carry over unchanged. If a device closes hxgo, the PC frees its slot after 30 seconds.
 
-## 5. Language servers
+### 5. Language servers
 
 The editor starts a language server when you open a file in that language, if the server is installed. Without one, the file still opens with highlighting. Install any of these on the PC, then restart hxgo:
 
@@ -96,7 +116,7 @@ If ruff is installed, it adds lint diagnostics for Python. npm servers are start
 
 Each server runs from the topmost folder in the project that has a root marker (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.zig` and so on), or else from the project folder.
 
-## 6. Configuration
+### 6. Configuration
 
 `run.ps1` sets the first five for you.
 
@@ -120,7 +140,7 @@ To open hxgo by its Tailscale IP or another name as well:
 $env:HXGO_HOSTS = '100.101.102.103,obsidian'; ./run.ps1
 ```
 
-## 7. Security
+### 7. Security
 
 - The server binds to `127.0.0.1` only. Nothing on your LAN can reach it.
 - `tailscale serve` provides HTTPS and adds `Tailscale-User-Login` to each request. hxgo refuses requests without it. Use `HXGO_ALLOW` to limit access to your own login if you share the tailnet.
@@ -129,7 +149,7 @@ $env:HXGO_HOSTS = '100.101.102.103,obsidian'; ./run.ps1
 - **Don't use `tailscale funnel`** for hxgo. It would put a shell on your PC on the public internet.
 - Deleting a file from the Files panel moves it to `.hxgo-trash/` in that project. Nothing is hard-deleted.
 
-## 8. Tests
+### 8. Tests
 
 Unit tests, from `server/`:
 
@@ -152,7 +172,7 @@ npx playwright show-report
 
 Set `HXGO_E2E_AGENT=1` to also test the opencode agent. [tests/e2e/README.md](../tests/e2e/README.md) has every option.
 
-### Working on the UI without the server
+#### Working on the UI without the server
 
 ```powershell
 cd web
@@ -163,7 +183,7 @@ npm run shots                   # screenshots of every screen into web/shots
 
 `LAG=600 npm run mock` adds latency so you can watch the local typing echo.
 
-## 9. Troubleshooting
+### 9. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
