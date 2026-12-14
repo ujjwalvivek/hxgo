@@ -98,4 +98,8 @@ Read [docs/setup.md](docs/setup.md) for the details.
 
 Rust with `axum`, `helix-core` from the [helide-rs](https://github.com/ujjwalvivek/helide-rs) fork, `portable-pty`, `notify`, `nucleo` and `imara-diff`. Svelte 5 and Vite on the phone, with xterm.js for the terminals. The theme is paper, helide-web's, with rose as a second theme, in JetBrains Mono Nerd Font.
 
+## License
+
+MIT, see [LICENSE](LICENSE).
+
 <p align="center"><img src="media/svg/hxgo.svg" alt="" width="48"></p>
